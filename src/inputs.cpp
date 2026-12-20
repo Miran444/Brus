@@ -71,6 +71,7 @@ void BrusInputs::begin() {
     
     Serial.print("Tipke: ");
     if (isResetPressed()) Serial.print("RESET ");
+    if (isStartCyclePressed()) Serial.print("START_CIKLA ");
     if (getInputBit(IN_S41_DOL)) Serial.print("S41-DOL ");
     if (getInputBit(IN_S42_GOR)) Serial.print("S42-GOR ");
     Serial.println();
@@ -249,6 +250,10 @@ S2Cycles BrusInputs::getS2Cycles() {
 // ===== TIPKE =====
 bool BrusInputs::isResetPressed() {
     return getInputDebounced(IN_RESET);
+}
+
+bool BrusInputs::isStartCyclePressed() {
+    return getInputDebounced(IN_START_CIKLA);
 }
 
 bool BrusInputs::isS41DownPressed(bool bypassModeCheck) {

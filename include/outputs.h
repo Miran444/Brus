@@ -26,10 +26,16 @@ private:
     uint8_t spindleSpeed;        // 0-255
     SpindleDirection spindleDir;
     bool spindleMoving;
+    bool spindleCommandMoving;
     
     // Cache za izpis vretena (preverjanje sprememb)
     uint8_t lastSpindleSpeed;
     SpindleDirection lastSpindleDir;
+    uint16_t lastSpeedControlFrequency;
+    uint32_t speedControlHalfPeriodUs;
+    uint32_t speedControlLastToggleUs;
+    bool speedControlPinState;
+    bool speedControlActive;
     
     // Kontrola cilindra noža
     KnifeCylinderState knifeCylinderState;
@@ -41,6 +47,7 @@ private:
     
     // PWM setup
     void setupPWM();
+    void updateSpeedControlSignal();
     
     // Privatne funkcije za cilinder
     void moveKnifeIn();
@@ -77,6 +84,7 @@ public:
     uint8_t getSpindleSpeed() { return spindleSpeed; }
     SpindleDirection getSpindleDirection() { return spindleDir; }
     bool isSpindleMoving() { return spindleMoving; }
+    bool isSpindleCommandMoving() { return spindleCommandMoving; }
     
     // ===== VARNOST =====
     void emergencyStop();        // Izklop vseh izhodov

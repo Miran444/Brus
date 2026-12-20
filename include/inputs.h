@@ -48,6 +48,7 @@ public:
     
     // Branje tipk
     bool isResetPressed();
+    bool isStartCyclePressed();
     bool isS41DownPressed(bool bypassModeCheck = false);
     bool isS42UpPressed(bool bypassModeCheck = false);
     

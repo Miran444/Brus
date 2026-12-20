@@ -8,8 +8,14 @@ BrusOutputs::BrusOutputs() {
     spindleSpeed = 0;
     spindleDir = SPINDLE_DOWN;
     spindleMoving = false;
+    spindleCommandMoving = false;
     lastSpindleSpeed = 255;  // Neveljavna vrednost da se prvi izpis zagotovo zgodi
     lastSpindleDir = SPINDLE_DOWN;
+    lastSpeedControlFrequency = 0;
+    speedControlHalfPeriodUs = 0;
+    speedControlLastToggleUs = 0;
+    speedControlPinState = false;
+    speedControlActive = false;
     knifeCylinderState = KNIFE_STOPPED;
     knifeMoveStartTime = 0;
     knifeCylinderError = false;
@@ -26,6 +32,7 @@ void BrusOutputs::begin() {
     // Inicializacija pinov za motor vretena
     pinMode(OUT_SPINDLE_DIR, OUTPUT);
     pinMode(OUT_SPINDLE_PWM, OUTPUT);
+    pinMode(OUT_SPEED_CONTROL, OUTPUT);
     
     // Nastavi vse v varno stanje
     safeState();
@@ -41,6 +48,43 @@ void BrusOutputs::setupPWM() {
     ledcSetup(PWM_CHANNEL_SPINDLE, PWM_FREQUENCY, PWM_RESOLUTION);
     ledcAttachPin(OUT_SPINDLE_PWM, PWM_CHANNEL_SPINDLE);
     ledcWrite(PWM_CHANNEL_SPINDLE, 0);  // Start z 0 PWM
+}
+
+void BrusOutputs::updateSpeedControlSignal() {
+    if (!spindleCommandMoving || spindleSpeed == 0) {
+        digitalWrite(OUT_SPEED_CONTROL, LOW);
+        speedControlPinState = false;
+        speedControlActive = false;
+        return;
+    }
+
+    uint8_t speedForMapping = spindleSpeed;
+    if (speedForMapping < SPEED_CONTROL_SPEED_MIN_INPUT) {
+        speedForMapping = SPEED_CONTROL_SPEED_MIN_INPUT;
+    }
+
+    const uint16_t speedRange = SPINDLE_SPEED_MAX - SPEED_CONTROL_SPEED_MIN_INPUT;
+    const uint16_t freqRange = SPEED_CONTROL_FREQ_MAX - SPEED_CONTROL_FREQ_MIN;
+    const uint16_t speedDelta = speedForMapping - SPEED_CONTROL_SPEED_MIN_INPUT;
+    const uint16_t speedControlFrequency = SPEED_CONTROL_FREQ_MIN +
+        ((speedDelta * freqRange + (speedRange / 2)) / speedRange);
+
+    if (!speedControlActive || speedControlFrequency != lastSpeedControlFrequency || speedControlHalfPeriodUs == 0) {
+        lastSpeedControlFrequency = speedControlFrequency;
+        speedControlHalfPeriodUs = 1000000UL / (static_cast<uint32_t>(speedControlFrequency) * 2UL);
+        speedControlLastToggleUs = micros();
+        speedControlPinState = true;
+        digitalWrite(OUT_SPEED_CONTROL, HIGH);
+        speedControlActive = true;
+        return;
+    }
+
+    const uint32_t nowUs = micros();
+    if ((nowUs - speedControlLastToggleUs) >= speedControlHalfPeriodUs) {
+        speedControlLastToggleUs = nowUs;
+        speedControlPinState = !speedControlPinState;
+        digitalWrite(OUT_SPEED_CONTROL, speedControlPinState ? HIGH : LOW);
+    }
 }
 
 // ===== KONTROLA RELEJEV =====
@@ -96,6 +140,10 @@ void BrusOutputs::setSpindleSpeed(uint8_t speed) {
     ledcWrite(PWM_CHANNEL_SPINDLE, speed);
     
     spindleMoving = (speed > 0);
+    if (!spindleMoving) {
+        spindleCommandMoving = false;
+    }
+    updateSpeedControlSignal();
 }
 
 void BrusOutputs::setSpindleDirection(SpindleDirection dir) {
@@ -104,6 +152,7 @@ void BrusOutputs::setSpindleDirection(SpindleDirection dir) {
 }
 
 void BrusOutputs::moveSpindleUp(uint8_t speed) {
+    spindleCommandMoving = true;
     setSpindleDirection(SPINDLE_UP);
     setSpindleSpeed(speed);
     
@@ -117,6 +166,7 @@ void BrusOutputs::moveSpindleUp(uint8_t speed) {
 }
 
 void BrusOutputs::moveSpindleDown(uint8_t speed) {
+    spindleCommandMoving = true;
     setSpindleDirection(SPINDLE_DOWN);
     setSpindleSpeed(speed);
     
@@ -130,6 +180,7 @@ void BrusOutputs::moveSpindleDown(uint8_t speed) {
 }
 
 void BrusOutputs::stopSpindle() {
+    spindleCommandMoving = false;
     setSpindleSpeed(0);
     
     // Izpiši samo če se je hitrost spremenila (torej če je bilo vreteno v gibanju)
@@ -213,6 +264,8 @@ void BrusOutputs::stopKnifeCylinder() {
 }
 
 void BrusOutputs::update() {
+    updateSpeedControlSignal();
+
     // Posodabljanje samo če je cilinder aktiven
     if (!knifePusherOn || !inputs) {
         return;
@@ -295,6 +348,7 @@ void BrusOutputs::safeState() {
     digitalWrite(OUT_VENTIL_NOZ_IN, LOW);
     digitalWrite(OUT_VENTIL_NOZ_OUT, LOW);
     digitalWrite(OUT_SPINDLE_DIR, LOW);
+    digitalWrite(OUT_SPEED_CONTROL, LOW);
     
     grindingMotorOn = false;
     knifePusherOn = false;
@@ -302,6 +356,12 @@ void BrusOutputs::safeState() {
     spindleSpeed = 0;
     spindleDir = SPINDLE_DOWN;
     spindleMoving = false;
+    spindleCommandMoving = false;
+    speedControlHalfPeriodUs = 0;
+    speedControlLastToggleUs = 0;
+    speedControlPinState = false;
+    speedControlActive = false;
+    lastSpeedControlFrequency = 0;
     knifeCylinderState = KNIFE_STOPPED;
     knifeMoveStartTime = 0;
     knifeCylinderError = false;

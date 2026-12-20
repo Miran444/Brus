@@ -17,10 +17,10 @@
 #define IN_S42_GOR          1   // S42 - Tipka vreteno gor
 #define IN_S41_DOL          2   // S41 - Tipka vreteno dol
 #define IN_S45_STEVEC       3   // S45 - Števec obratov motorja vretena
-// #define IN_S44_NAKLON       4   // S44 - Stikalo naklona (< 10°) - NI VEČ V UPORABI (stikalo fizično odstranjeno)
+#define IN_RESET            4   // Reset tipka
 #define IN_S1_ROCNO         5   // S1 - Ročno
 #define IN_S1_AVTOMATSKO    6   // S1 - Avtomatsko
-#define IN_RESET            7   // Reset tipka
+#define IN_START_CIKLA      7   // Tipka za zagon avtomatskega cikla
 
 // Drugi SN65HVS882 (IN8-IN15) - S2 preklopnik za cikle
 #define IN_KNIFE_OUT        8   // Senzor končnega položaja noža VEN (OUT)
@@ -30,7 +30,7 @@
 #define IN_S2_3_CIKLI       12  // S2 - 3 cikli
 #define IN_S2_2_CIKLA       13  // S2 - 2 cikla
 #define IN_S2_1_CIKEL       14  // S2 - 1 cikel
-#define IN_USER             15  // User vhod - rezerva za prihodnost
+#define IN_USER             15  // User vhod - Varnostno končno stikalo vretena v zgornjem položaju (30°)
 
 // ===== ENUMERACIJE =====
 enum S1Mode {
@@ -82,6 +82,7 @@ enum S2Cycles {
 // Motor vretena - MD13S (Cytron) krmilnik
 #define OUT_SPINDLE_DIR     11  // GPIO11 - Smer motorja vretena
 #define OUT_SPINDLE_PWM     12  // GPIO12 - PWM za hitrost motorja vretena
+#define OUT_SPEED_CONTROL   2   // GPIO2 - SpeedControl izhod (PWM 8-16 Hz, 50% duty)
 
 // ===== PWM NASTAVITVE =====
 #define PWM_FREQUENCY       20000   // 20 kHz za gladko delovanje motorja
@@ -94,6 +95,11 @@ enum S2Cycles {
 #define SPINDLE_SPEED_SLOW  100     // Počasna hitrost
 #define SPINDLE_SPEED_MEDIUM 180    // Srednja hitrost
 #define SPINDLE_SPEED_FAST  255     // Hitra hitrost
+
+// SpeedControl signal (GPIO2)
+#define SPEED_CONTROL_SPEED_MIN_INPUT 125  // 50% hitrosti vretena
+#define SPEED_CONTROL_FREQ_MIN      8       // Hz pri spindleSpeed = 125
+#define SPEED_CONTROL_FREQ_MAX      16      // Hz pri spindleSpeed = 255
 
 // Smeri motorja vretena
 enum SpindleDirection {

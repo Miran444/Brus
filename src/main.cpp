@@ -102,9 +102,9 @@ bool lastBStartEnabled = true;     // Za bStart enable/disable
 
 // Sistem ready flag - postane true ko Nextion pošlje prvi PAGE event za page1
 bool systemReady = false;
+bool startCycleButtonArmed = false;
 
 // Flags za opozorila
-bool autoModeWarningShown = false;  // Za prikaz NAPAKA: Koti niso nastavljeni samo enkrat
 bool safeModeStatusShown = false;   // Za prikaz safe mode statusa samo enkrat
 bool powerStatusShown = false;      // Za prikaz power monitoring statusa samo enkrat
 
@@ -232,6 +232,7 @@ void safeModeLoop() {
 void handleTouchRelease(uint8_t componentId);
 void handlePageChange(uint8_t newPage);
 void handleStringData(const String& data);
+bool startAutoCycleFromRequest();
 void loadAnglesFromPreferences();
 void saveAnglesToPreferences();
 void clearAnglesFromPreferences();
@@ -268,6 +269,64 @@ void onNextionString(const String& data) {
 void onNextionNumeric(int32_t value) {
   Serial.print("[NEXTION] Numeric value: ");
   Serial.println(value);
+}
+
+bool startAutoCycleFromRequest() {
+  if (inputs.getS1Mode() != MODE_AUTO) {
+    Serial.println("[START_CYCLE] Zagon zavrnjen: stikalo ni v položaju AUTO.");
+    return false;
+  }
+  if (autoCycle.isRunning() || autoCycle.hasError()) {
+    Serial.println("[START_CYCLE] Zagon zavrnjen: cikel je aktiven ali v napaki.");
+    return false;
+  }
+  if (!anglesCalibrated) {
+    Serial.println("[START_CYCLE] NAPAKA: Ni kalibracije!");
+    if (currentPage == 3) display.setText("tStatus_pg3", "NAPAKA: Ni kalibracije!");
+    return false;
+  }
+  if (!anglesConfigured) {
+    Serial.println("[START_CYCLE] NAPAKA: Ni nastavljenih kotov!");
+    if (currentPage == 3) display.setText("tStatus_pg3", "NAPAKA: Ni kotov!");
+    return false;
+  }
+
+  float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
+  if (currentAngle < calibratedMinAngle || currentAngle > calibratedMaxAngle) {
+    Serial.println("[START_CYCLE] NAPAKA: Kot izven mej!");
+    if (currentPage == 3) display.setText("tStatus_pg3", "NAPAKA: Pozicioniraj vreteno!");
+    return false;
+  }
+
+  S2Cycles cycles = inputs.getS2Cycles();
+  if (cycles == CYCLES_NONE) {
+    Serial.println("[START_CYCLE] NAPAKA: S2 ni nastavljen!");
+    if (currentPage == 3) display.setText("tStatus_pg3", "NAPAKA: Nastavi S2!");
+    return false;
+  }
+
+  Serial.println("========================================");
+  Serial.println("[START_CYCLE] START AVTOMATSKEGA CIKLA");
+  Serial.println("========================================");
+
+  uint8_t targetCycles = cycles == CYCLES_CONTINUOUS ? 0 : static_cast<uint8_t>(cycles);
+  autoCycle.start(targetCycles, savedAngleStart, savedAngleStop,
+                  calibratedMinAngle, calibratedMaxAngle, anglesCalibrated,
+                  speedZacetni, speedSredina, speedKoncni, revPerAngle,
+                  as5600AngleOffset);
+  if (autoCycle.hasError()) {
+    if (currentPage == 3) display.setText("tStatus_pg3", "NAPAKA pri zagonu cikla!");
+    return false;
+  }
+
+  autoModeActive = true;
+  if (currentPage == 3) {
+    display.setText("bStart", "STOP");
+    display.setText("tStatus_pg3", "AUTO cikel zagnan!");
+    lastBStartText = "STOP";
+    lastStatusPg3 = "AUTO cikel zagnan!";
+  }
+  return true;
 }
 
 void setup() {
@@ -314,17 +373,6 @@ void setup() {
   // Inicializacija avtomatskega cikla
   autoCycle.begin();
   
-  // Inicializacija AS5600 senzorja (I2C je že inicializiran v inputs.begin)
-  // Ta objekt se uporablja v main loop-u za prikaz kotov
-  if (angleSensor.begin(&Wire)) {
-    Serial.println("AS5600 senzor inicializiran");
-  } else {
-    Serial.println("NAPAKA: AS5600 senzor ni najden!");
-  }
-  
-  // Poveži angleEncoder v inputs z glavnim angleSensor objektom
-  inputs.setAngleEncoder(&angleSensor);
-  
   // ===== PREVERI PRISOTNOST NAPAJANJA =====
   checkPowerPresence();
   Serial.print("Začetno stanje napajanja: ");
@@ -341,28 +389,15 @@ void setup() {
     Serial.println(" V)");
     // Če napajanje ni prisotno, pojdi v safe mode
     safeModeLoop();
-    
-    // Po vrnitvi iz safe mode: display je že poslal startup sekvenco
-    // NE kličemo display.begin() (bi poslal nov reset ukaz)
-    // Samo počakamo na startup sekvenco in registriramo callbacke
-    display.waitForStartup();
-    
-    // Registriraj callback funkcije
-    display.onTouch(onNextionTouch);
-    display.onPageChange(onNextionPageChange);
-    display.onString(onNextionString);
-    display.onNumeric(onNextionNumeric);
-    Serial.println("[MAIN] Nextion callbacks registered");
-    
-    // NE nastavljaj gumbov tukaj - display je na page 0 (intro), gumbi so na page 1
-    // Stanje gumbov se bo nastavilo avtomatsko ko se display preklopi na page 1
-    
-    // Naloži shranjene kote iz NVS
-    loadAnglesFromPreferences();
-    
-    Serial.println("Sistem pripravljen po povrnitvi napajanja!");
-    return;  // Preskoči ostalo inicializacijo displaya (je že narejena)
   }
+
+  // Senzor inicializiraj šele, ko je njegovo napajanje prisotno.
+  if (angleSensor.begin(&Wire)) {
+    Serial.println("AS5600 senzor inicializiran");
+  } else {
+    Serial.println("NAPAKA: AS5600 senzor ni najden!");
+  }
+  inputs.setAngleEncoder(&angleSensor);
   
   // ===== INICIALIZACIJA NEXTION DISPLAYA (normalno, s reset ukazom) =====
   display.begin();
@@ -664,50 +699,7 @@ void handleTouchPress(uint8_t componentId) {
           break;
         }
         
-        // Sicer začni nov cikel - preveri pogoje
-        if (!anglesCalibrated) {
-          Serial.println("[bStart] NAPAKA: Ni kalibracije!");
-          display.setText("tStatus_pg3", "NAPAKA: Ni kalibracije!");
-          return;
-        }
-        if (!anglesConfigured) {
-          Serial.println("[bStart] NAPAKA: Ni nastavljenih kotov!");
-          display.setText("tStatus_pg3", "NAPAKA: Ni kotov!");
-          return;
-        }
-        
-        // Preveri trenutni kot
-        float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-        if (currentAngle < calibratedMinAngle || currentAngle > calibratedMaxAngle) {
-          Serial.println("[bStart] NAPAKA: Kot izven mej!");
-          display.setText("tStatus_pg3", "NAPAKA: Pozicioniraj vreteno!");
-          return;
-        }
-        
-        S2Cycles cycles = inputs.getS2Cycles();
-        if (cycles == CYCLES_NONE) {
-          Serial.println("[bStart] NAPAKA: S2 ni nastavljen!");
-          display.setText("tStatus_pg3", "NAPAKA: Nastavi S2!");
-          return;
-        }
-        
-        // Vse OK - začni avtomatski cikel
-        Serial.println("========================================");
-        Serial.println("[bStart] START AVTOMATSKEGA CIKLA");
-        Serial.println("========================================");
-        
-        autoCycle.start(cycles, savedAngleStart, savedAngleStop,
-                       calibratedMinAngle, calibratedMaxAngle, anglesCalibrated,
-                       speedZacetni, speedSredina, speedKoncni, revPerAngle,
-                       as5600AngleOffset);
-        autoModeActive = true;
-        
-        display.setText("bStart", "STOP");
-        display.setText("tStatus_pg3", "AUTO cikel zagnan!");
-        
-        // Resetiraj cache da se omogočijo nadaljnja posodabljanja
-        lastBStartText = "STOP";
-        lastStatusPg3 = "AUTO cikel zagnan!";
+        startAutoCycleFromRequest();
         break;
       }
         
@@ -914,50 +906,7 @@ void handleTouchPress(uint8_t componentId) {
   else if (currentPage == 3) {
     switch(componentId) {
       case 9: { // bStart - začni avtomatski cikel
-        // Preveri pogoje
-        if (!anglesCalibrated) {
-          Serial.println("[bStart] NAPAKA: Ni kalibracije!");
-          display.setText("tStatus_pg3", "NAPAKA: Ni kalibracije!");
-          lastStatusPg3 = "NAPAKA: Ni kalibracije!";
-          return;
-        }
-        if (!anglesConfigured) {
-          Serial.println("[bStart] NAPAKA: Ni nastavljenih kotov!");
-          display.setText("tStatus_pg3", "NAPAKA: Ni kotov!");
-          lastStatusPg3 = "NAPAKA: Ni kotov!";
-          return;
-        }
-        
-        // Preveri trenutni kot
-        float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-        if (currentAngle < calibratedMinAngle || currentAngle > calibratedMaxAngle) {
-          Serial.println("[bStart] NAPAKA: Kot izven mej!");
-          display.setText("tStatus_pg3", "NAPAKA: Pozicioniraj vreteno!");
-          lastStatusPg3 = "NAPAKA: Pozicioniraj vreteno!";
-          return;
-        }
-        
-        S2Cycles cycles = inputs.getS2Cycles();
-        if (cycles == CYCLES_NONE) {
-          Serial.println("[bStart] NAPAKA: S2 ni nastavljen!");
-          display.setText("tStatus_pg3", "NAPAKA: Nastavi S2!");
-          lastStatusPg3 = "NAPAKA: Nastavi S2!";
-          return;
-        }
-        
-        // Vse OK - začni avtomatski cikel
-        Serial.println("========================================");
-        Serial.println("[bStart] START AVTOMATSKEGA CIKLA");
-        Serial.println("========================================");
-        
-        autoCycle.start(cycles, savedAngleStart, savedAngleStop,
-                       calibratedMinAngle, calibratedMaxAngle, anglesCalibrated,
-                       speedZacetni, speedSredina, speedKoncni, revPerAngle,
-                       as5600AngleOffset);
-        autoModeActive = true;
-        
-        display.setText("tStatus_pg3", "AUTO cikel zagnan!");
-        lastStatusPg3 = "AUTO cikel zagnan!";
+        // bStart se obravnava ob pritisku, ne ponovno ob spustu.
         break;
       }
         
@@ -1031,6 +980,13 @@ void loop() {
     
     // Pojdi v safe mode zanko - tukaj ostane dokler napajanje ne pride nazaj
     safeModeLoop();
+
+    // Senzor je lahko med izpadom napajanja izgubil povezavo.
+    if (angleSensor.begin(&Wire)) {
+      Serial.println("AS5600 senzor ponovno inicializiran");
+    } else {
+      Serial.println("NAPAKA: AS5600 senzor po vrnitvi napajanja ni najden!");
+    }
     
     // Ko se vrne iz safe mode:
     // Display je poslal startup sekvenco in je že na page0
@@ -1263,7 +1219,7 @@ void loop() {
       S2Cycles cycles = inputs.getS2Cycles();
       char cikliText[20];
       if (cycles == CYCLES_CONTINUOUS) {
-        sprintf(cikliText, "%d/∞", autoCycle.getCompletedCycles());
+        sprintf(cikliText, "%d/0", autoCycle.getCompletedCycles());
       } else {
         sprintf(cikliText, "%d/%d", autoCycle.getCompletedCycles(), (int)cycles);
       }
@@ -1398,6 +1354,15 @@ void loop() {
   
   // Trenutni način delovanja
   S1Mode mode = inputs.getS1Mode();
+
+  // Fizični START je sprožilec na robu: držanje tipke ob vklopu ne zažene cikla.
+  bool startCyclePressed = inputs.isStartCyclePressed();
+  if (!startCyclePressed) {
+    startCycleButtonArmed = true;
+  } else if (startCycleButtonArmed) {
+    startCycleButtonArmed = false;
+    startAutoCycleFromRequest();
+  }
   
   // Detekcija spremembe načina - SAMO ČE JE SISTEM PRIPRAVLJEN
   // Prepreči lažno detekcijo spremembe ob zagonu ko je S1 že nastavljeno
@@ -1411,8 +1376,6 @@ void loop() {
     if (lastMode == MODE_AUTO && mode != MODE_AUTO) {
       autoCycle.stop();
       autoModeActive = false;
-      // Resetiraj warning flag za naslednji vstop v AUTO način
-      autoModeWarningShown = false;
     }
     
     // Ob preklopu V MODE_OFF ustavi vse
@@ -1571,42 +1534,7 @@ void loop() {
   
   // ===== AVTOMATSKI NAČIN =====
   else if (mode == MODE_AUTO) {
-    // Posodobi avtomatski cikel
     autoCycle.update();
-    
-    // Če še ni aktiven, začni cikel glede na S2 nastavitev
-    if (!autoModeActive && !autoCycle.isRunning()) {
-      // Preveri če so koti nastavljeni
-      if (!anglesConfigured) {
-        if (!autoModeWarningShown) {
-          Serial.println("NAPAKA: Koti niso nastavljeni - uporabite page7!");
-          autoModeWarningShown = true;
-        }
-        // V novem GUI je page3 za start, brez dodatnih sporočil tukaj
-      } else {
-        autoModeWarningShown = false;  // Resetiraj warning flag
-        S2Cycles cycles = inputs.getS2Cycles();
-        
-        if (cycles == CYCLES_CONTINUOUS) {
-          autoCycle.start(0, savedAngleStart, savedAngleStop, 
-                         calibratedMinAngle, calibratedMaxAngle, anglesCalibrated,
-                         speedZacetni, speedSredina, speedKoncni, revPerAngle,
-                         as5600AngleOffset);
-          autoModeActive = true;
-        } 
-        else if (cycles >= CYCLES_2 && cycles <= CYCLES_7) {
-          autoCycle.start(cycles, savedAngleStart, savedAngleStop,
-                         calibratedMinAngle, calibratedMaxAngle, anglesCalibrated,
-                         speedZacetni, speedSredina, speedKoncni, revPerAngle,
-                         as5600AngleOffset);
-          autoModeActive = true;
-        }
-        else {
-          // S2 ni nastavljen na veljavno pozicijo
-          // Opozorilo se prikaže že na displayu preko updateAutoModeReadiness()
-        }
-      }
-    }
   }
   
   // ===== RESET TIPKA (EMERGENCY STOP) =====
@@ -1614,6 +1542,7 @@ void loop() {
     // Emergency stop v vseh načinih
     outputs.emergencyStop();
     autoCycle.stop();
+    autoModeActive = false;
     Serial.println("*** RESET - EMERGENCY STOP ***");
     
     delay(500); // Debounce za tipko
@@ -2698,7 +2627,7 @@ void handlePageChange(uint8_t newPage) {
       S2Cycles cycles = inputs.getS2Cycles();
       char cikliText[20];
       if (cycles == CYCLES_CONTINUOUS) {
-        sprintf(cikliText, "%d/∞", autoCycle.getCompletedCycles());
+        sprintf(cikliText, "%d/0", autoCycle.getCompletedCycles());
       } else {
         sprintf(cikliText, "%d/%d", autoCycle.getCompletedCycles(), (int)cycles);
       }

@@ -75,7 +75,7 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
     tiltReached = false;
     
     Serial.print("[AutoCycle] START - cikli: ");
-    Serial.println(cycles == 0 ? "∞" : String(cycles));
+    Serial.println(cycles == 0 ? "0" : String(cycles));
     Serial.print("Angle range: ");
     Serial.print(angleStart);
     Serial.print("° -> ");
@@ -555,7 +555,7 @@ void AutoCycle::processStateUp() {
             Serial.print("Cikel ");
             Serial.print(completedCycles);
             Serial.print("/");
-            Serial.print(continuousMode ? "∞" : String(targetCycles));
+            Serial.print(continuousMode ? "0" : String(targetCycles));
             Serial.println(" končan - začenjam novega");
             
             delay(500); // Kratka pavza med cikli
@@ -704,7 +704,7 @@ void AutoCycle::printStatus() {
     Serial.print(completedCycles);
     Serial.print("/");
     if (continuousMode) {
-        Serial.print("∞");
+        Serial.print("0");
     } else {
         Serial.print(targetCycles);
     }

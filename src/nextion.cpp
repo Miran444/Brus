@@ -852,7 +852,7 @@ void NextionDisplay::setCycles(uint8_t current, uint8_t target) {
         char buffer[16];
         
         if (target == 99) {  // Continuous mode
-            sprintf(buffer, "%d/∞", current);
+            sprintf(buffer, "%d/0", current);
         } else {
             sprintf(buffer, "%d/%d", current, target);
         }

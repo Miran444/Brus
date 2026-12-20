@@ -103,6 +103,10 @@ bool lastBStartEnabled = true;     // Za bStart enable/disable
 // Sistem ready flag - postane true ko Nextion pošlje prvi PAGE event za page1
 bool systemReady = false;
 bool startCycleButtonArmed = false;
+bool physicalMotionControlsArmed = true;
+bool emergencyStopActive = false;
+bool emergencyStopPageFallback = false;
+uint8_t emergencyStopPreviousPage = 0;
 
 // Flags za opozorila
 bool safeModeStatusShown = false;   // Za prikaz safe mode statusa samo enkrat
@@ -233,6 +237,8 @@ void handleTouchRelease(uint8_t componentId);
 void handlePageChange(uint8_t newPage);
 void handleStringData(const String& data);
 bool startAutoCycleFromRequest();
+void showEmergencyStopStatus();
+void restoreEmergencyStopStatus();
 void loadAnglesFromPreferences();
 void saveAnglesToPreferences();
 void clearAnglesFromPreferences();
@@ -251,6 +257,8 @@ void setNumberWithLength(const char* objName, int32_t value);  // Number z avtom
 
 // ===== NEXTION CALLBACK FUNKCIJE =====
 void onNextionTouch(uint8_t pageId, uint8_t componentId, bool isPress) {
+  if (emergencyStopActive) return;
+
   if (isPress) {
     handleTouchPress(componentId);
   } else {
@@ -327,6 +335,107 @@ bool startAutoCycleFromRequest() {
     lastStatusPg3 = "AUTO cikel zagnan!";
   }
   return true;
+}
+
+void showEmergencyStopStatus() {
+  const char* statusObject = nullptr;
+  switch (currentPage) {
+    case 1: statusObject = "tStatus_pg1"; break;
+    case 2: statusObject = "tStatus_pg2"; break;
+    case 3: statusObject = "tStatus_pg3"; break;
+    case 5: statusObject = "tStatus_pg5"; break;
+    case 7: statusObject = "tStatus_pg7"; break;
+    case 8: statusObject = "tStatus_pg8"; break;
+    default: break;
+  }
+
+  if (statusObject == nullptr) {
+    emergencyStopPreviousPage = currentPage;
+    emergencyStopPageFallback = true;
+    currentPage = 1;
+    display.setCurrentPage(currentPage);
+    display.showPage(currentPage);
+    statusObject = "tStatus_pg1";
+  }
+
+  display.setText(statusObject, "POZOR - EMERGENCY STOP");
+}
+
+void restoreEmergencyStopStatus() {
+  if (emergencyStopPageFallback) {
+    const char* page1Status = !anglesCalibrated
+        ? "Najprej v Nastavitvah izvedite referencni hod!"
+        : (!anglesConfigured
+            ? "Nastavite zacetni in koncni kot!"
+            : "Preklopite stikalo na MAN ali AUTO!");
+    display.setText("tStatus_pg1", page1Status);
+    currentPage = emergencyStopPreviousPage;
+    display.setCurrentPage(currentPage);
+    display.showPage(currentPage);
+    emergencyStopPageFallback = false;
+    return;
+  }
+
+  switch (currentPage) {
+    case 1: {
+      const char* status = !anglesCalibrated
+          ? "Najprej v Nastavitvah izvedite referencni hod!"
+          : (!anglesConfigured
+              ? "Nastavite zacetni in koncni kot!"
+              : "Preklopite stikalo na MAN ali AUTO!");
+      display.setText("tStatus_pg1", status);
+      break;
+    }
+    case 2: {
+      float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
+      String status;
+      if (!anglesCalibrated) {
+        status = "OPOZORILO: Ni referencnega hoda!";
+      } else if (currentAngle < calibratedMinAngle) {
+        status = "OPOZORILO: Kot < MIN!";
+      } else if (currentAngle > calibratedMaxAngle) {
+        status = "OPOZORILO: Kot > MAX!";
+      } else {
+        status = "Rocni nacin - uporabite tipke ali gumbe";
+      }
+      display.setText("tStatus_pg2", status.c_str());
+      lastStatusPg2Cache = status;
+      break;
+    }
+    case 3:
+      lastStatusPg3 = "";
+      lastBStartText = "";
+      if (autoCycle.hasError()) {
+        display.setText("bStart", "RESET");
+        display.setText("tStatus_pg3", "NAPAKA - pritisnite RESET");
+        lastStatusPg3 = "NAPAKA - pritisnite RESET";
+        lastBStartText = "RESET";
+      } else {
+        updateAutoModeReadiness();
+      }
+      break;
+    case 5: {
+      float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
+      bool angleInRange = currentAngle >= 0.0 && currentAngle <= 30.0;
+      display.setText("bRefStart", "START");
+      display.setButtonState("bRefStart", angleInRange);
+      const char* status = (currentAngle < 0.0 || currentAngle > 30.0)
+          ? "NAPAKA: Pozicioniraj vreteno med 0-30°!"
+          : (!anglesCalibrated
+              ? "Pritisnite START za referenčni hod"
+              : "OPOZORILO: Referenčni hod bo prepisal obstoječe!");
+      display.setText("tStatus_pg5", status);
+      break;
+    }
+    case 7:
+      display.setText("tStatus_pg7", "Uporabite gumb [Nastavi] za nastavitev kotov");
+      break;
+    case 8:
+      updateMagnetCalibrationDisplay(true);
+      break;
+    default:
+      break;
+  }
 }
 
 void setup() {
@@ -447,11 +556,22 @@ void handleStringData(const String& data) {
     // Format: "PAGE:X" kjer je X hex številka strani (0-7)
     String pageHex = data.substring(5);
     uint8_t newPage = (uint8_t)strtol(pageHex.c_str(), NULL, 16);
+    if (emergencyStopActive) {
+      if (newPage != currentPage) {
+        display.showPage(currentPage);
+      } else {
+        showEmergencyStopStatus();
+      }
+      return;
+    }
+
     Serial.print("[PAGE] Event: ");
     Serial.println(newPage);
     handlePageChange(newPage);
     return;
   }
+
+  if (emergencyStopActive) return;
   
   // DIR checkbox event (page8 - pgMagCal)
   if (data.startsWith("DIR:")) {
@@ -1019,6 +1139,40 @@ void loop() {
     
     // Nadaljuj z normalnim delovanjem
   }
+
+  inputs.update();
+
+  bool resetPressed = inputs.isResetPressed();
+  if (resetPressed && !emergencyStopActive) {
+    emergencyStopActive = true;
+    physicalMotionControlsArmed = false;
+    startCycleButtonArmed = false;
+    outputs.emergencyStop();
+    autoCycle.stop();
+    autoModeActive = false;
+    refState = REF_IDLE;
+    brusActive = false;
+    pnevActive = false;
+    bGorPressed = false;
+    bDolPressed = false;
+    Serial.println("*** RESET - EMERGENCY STOP ***");
+    showEmergencyStopStatus();
+  } else if (!resetPressed && emergencyStopActive) {
+    emergencyStopActive = false;
+    Serial.println("*** RESET sproščen - upravljanje ponovno omogočeno ***");
+    restoreEmergencyStopStatus();
+  }
+
+  if (!emergencyStopActive && !physicalMotionControlsArmed &&
+      !inputs.isS41DownPressed(true) && !inputs.isS42UpPressed(true)) {
+    physicalMotionControlsArmed = true;
+  }
+
+  if (emergencyStopActive) {
+    while (Serial.available()) Serial.read();
+    display.update(currentMillis);
+    return;
+  }
   
   // ===== POWER MONITORING  =====
   if (currentMillis - lastPowerCheck >= POWER_CHECK_INTERVAL) {
@@ -1097,9 +1251,6 @@ void loop() {
       lastS1Mode = currentS1Mode;
     }
   }
-  
-  // Posodobi vhode
-  inputs.update();
   
   // Posodobi izhode (kontrola cilindra)
   outputs.update();
@@ -1413,8 +1564,8 @@ void loop() {
   if (currentPage == 7 && (angleSettingMode == ANGLE_SET_START || angleSettingMode == ANGLE_SET_STOP)) {
     // Med nastavljanjem kotov - omogoči kontrolo vretena s tipkami S41/S42
     // Bypass preverjanja načina (true parameter)
-    bool wantMoveDown = inputs.isS41DownPressed(true);
-    bool wantMoveUp = inputs.isS42UpPressed(true);
+    bool wantMoveDown = physicalMotionControlsArmed && inputs.isS41DownPressed(true);
+    bool wantMoveUp = physicalMotionControlsArmed && inputs.isS42UpPressed(true);
     
     // Posodobi začasni kot med nastavljanjem (real-time feedback)
     if (angleSettingMode == ANGLE_SET_START) {
@@ -1476,8 +1627,8 @@ void loop() {
     
     if (currentPage == 2) {
       // Page2 (pgModeMAN) - ročno upravljanje - delujejo fizične tipke IN Nextion gumbi
-      wantMoveDown = inputs.isS41DownPressed() || bDolPressed;
-      wantMoveUp = inputs.isS42UpPressed() || bGorPressed;
+      wantMoveDown = (physicalMotionControlsArmed && inputs.isS41DownPressed()) || bDolPressed;
+      wantMoveUp = (physicalMotionControlsArmed && inputs.isS42UpPressed()) || bGorPressed;
     }
     
     // Varnostna preverjanja limitov (če je kalibracija opravljena)
@@ -1535,17 +1686,6 @@ void loop() {
   // ===== AVTOMATSKI NAČIN =====
   else if (mode == MODE_AUTO) {
     autoCycle.update();
-  }
-  
-  // ===== RESET TIPKA (EMERGENCY STOP) =====
-  if (inputs.isResetPressed()) {
-    // Emergency stop v vseh načinih
-    outputs.emergencyStop();
-    autoCycle.stop();
-    autoModeActive = false;
-    Serial.println("*** RESET - EMERGENCY STOP ***");
-    
-    delay(500); // Debounce za tipko
   }
   
   // ===== TEMPERATURA ALARM =====
@@ -2509,6 +2649,11 @@ void finishReferenceRun() {
 void handlePageChange(uint8_t newPage) {
   Serial.print("[PAGE] Preklop na stran ");
   Serial.println(newPage);
+
+  if (emergencyStopActive) {
+    showEmergencyStopStatus();
+    return;
+  }
   
   // Resetiraj xFloat cache ob spremembi strani
   resetXFloatCache();

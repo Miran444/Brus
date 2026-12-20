@@ -16,11 +16,14 @@
 #define IN_S43_SAFETY       0   // S43 - Varnostno končno stikalo vretena v spodnjem položaju (0°)
 #define IN_S42_GOR          1   // S42 - Tipka vreteno gor
 #define IN_S41_DOL          2   // S41 - Tipka vreteno dol
-#define IN_S45_STEVEC       3   // S45 - Števec obratov motorja vretena
+// IN3 je prost; S45 je priključen neposredno na GPIO42.
 #define IN_RESET            4   // Reset tipka
 #define IN_S1_ROCNO         5   // S1 - Ročno
 #define IN_S1_AVTOMATSKO    6   // S1 - Avtomatsko
 #define IN_START_CIKLA      7   // Tipka za zagon avtomatskega cikla
+
+// S45 preko optosklopnika in zunanjega pull-up upora na 3,3 V
+#define S45_COUNTER_PIN     42
 
 // Drugi SN65HVS882 (IN8-IN15) - S2 preklopnik za cikle
 #define IN_KNIFE_OUT        8   // Senzor končnega položaja noža VEN (OUT)

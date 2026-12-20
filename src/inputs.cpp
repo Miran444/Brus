@@ -4,7 +4,6 @@ BrusInputs::BrusInputs() {
     inputState = 0;
     lastInputState = 0;
     revolutionCount = 0;
-    lastCounterState = false;
     tempAlarm = false;
     lastReadTime = 0;
     
@@ -19,6 +18,9 @@ BrusInputs::BrusInputs() {
 }
 
 void BrusInputs::begin() {
+    pinMode(S45_COUNTER_PIN, INPUT);
+    attachInterruptArg(S45_COUNTER_PIN, onRevolutionPulse, this, RISING);
+
     // Nastavitev pinov za bit-banging (ne uporabljamo SPI hardware)
     pinMode(SPI_LD, OUTPUT);
     pinMode(SPI_CLK, OUTPUT);
@@ -203,13 +205,6 @@ void BrusInputs::update() {
         angleEncoder->update();
     }
     
-    // Števec obratov - detekcija naraščajočega robu
-    bool currentCounter = getInputBit(IN_S45_STEVEC);
-    if (currentCounter && !lastCounterState) {
-        revolutionCount++;
-    }
-    lastCounterState = currentCounter;
-    
     // Temperatura alarm (TOK signal je active-low: LOW=alarm, HIGH=OK)
     tempAlarm = !digitalRead(TEMP_ALARM);
 }
@@ -316,12 +311,24 @@ float BrusInputs::getSpindleAngle() {
 // Opomba: calibrateAngleZero() je odstranjena.
 // Offset (as5600AngleOffset) se upravlja v main.cpp in je shranjen v Preferences.
 
+void IRAM_ATTR BrusInputs::onRevolutionPulse(void* arg) {
+    BrusInputs* inputs = static_cast<BrusInputs*>(arg);
+    portENTER_CRITICAL_ISR(&inputs->revolutionCountMux);
+    inputs->revolutionCount++;
+    portEXIT_CRITICAL_ISR(&inputs->revolutionCountMux);
+}
+
 unsigned long BrusInputs::getRevolutions() {
-    return revolutionCount;
+    portENTER_CRITICAL(&revolutionCountMux);
+    unsigned long count = revolutionCount;
+    portEXIT_CRITICAL(&revolutionCountMux);
+    return count;
 }
 
 void BrusInputs::resetRevolutions() {
+    portENTER_CRITICAL(&revolutionCountMux);
     revolutionCount = 0;
+    portEXIT_CRITICAL(&revolutionCountMux);
 }
 
 bool BrusInputs::isTempAlarm() {
@@ -346,7 +353,7 @@ void BrusInputs::printInputState() {
     Serial.print(getS2Cycles());
     
     Serial.print(" | Rev: ");
-    Serial.print(revolutionCount);
+    Serial.print(getRevolutions());
     
     if (tempAlarm) Serial.print(" | TEMP ALARM!");
     

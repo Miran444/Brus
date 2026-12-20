@@ -19,8 +19,9 @@ private:
     bool debouncedState[16];
     
     // Števec obratov
-    bool lastCounterState;
-    unsigned long revolutionCount;
+    volatile unsigned long revolutionCount;
+    portMUX_TYPE revolutionCountMux = portMUX_INITIALIZER_UNLOCKED;
+    static void IRAM_ATTR onRevolutionPulse(void* arg);
     
     // Temperatura alarm
     bool tempAlarm;

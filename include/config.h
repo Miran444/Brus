@@ -78,6 +78,7 @@ enum S2Cycles {
 #define NEXTION_RX      18      // GPIO18 - RX (ESP32 <- Nextion TX)
 #define NEXTION_BAUD    9600  // Baudrate za Nextion
 #define NEXTION_UPDATE_INTERVAL 200  // Interval posodabljanja zaslona (ms)
+#define DISPLAY_IDLE_TIMEOUT_MS 15000UL  // Izklop osvetlitve po 15 sekundah mirovanja
 
 // ===== GPIO IZHODI =====
 // Releji (preko 2N7002 tranzistorjev)

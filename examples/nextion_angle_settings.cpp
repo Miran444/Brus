@@ -42,7 +42,7 @@ void loadAngleSettings() {
     Serial.println("°");
     
     // Posodobi prikaz na Page 0
-    display.setAngleRange(angleStart, angleStop);
+    // display.setAngleRange(angleStart, angleStop);
 }
 
 void saveAngleSettings(float start, float stop) {
@@ -65,7 +65,7 @@ void saveAngleSettings(float start, float stop) {
     Serial.println("°");
     
     // Posodobi prikaz na Page 0
-    display.setAngleRange(angleStart, angleStop);
+    // display.setAngleRange(angleStart, angleStop);
     
     // Prikaži potrditev uporabniku
     display.setStatus("Shranjeno!");

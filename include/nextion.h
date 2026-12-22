@@ -85,6 +85,8 @@ private:
     // Startup detection flag - signalizira da se je display ponovno zagnal
     bool startupDetected;
     bool displayReady;  // Ali je display pripravljen za sprejemanje ukazov
+    bool backlightEnabled;
+    bool backlightUpdatePending;
     
     // Helper funkcije
     void sendCommand(const char* cmd);
@@ -99,6 +101,7 @@ private:
     void flushInvalidData();
     bool detectStartupSequence();  // Preveri ali je v bufferju startup sekvenca
     void handleStartupSequence();  // Obdela re-inicializacijo po povrnitvi napajanja
+    void applyBacklight();
     
 public:
     NextionDisplay();
@@ -134,6 +137,7 @@ public:
     void setNumber(const char* obj, int32_t value);
     void setProgress(const char* obj, int32_t value);
     void sendRawCommand(const char* cmd);     // Pošlje raw ukaz (za custom atribute)
+    void setBacklightEnabled(bool enabled);
     void setGlobalVariable(const char* varName, int32_t value);  // Nastavi globalno spremenljivko
     int32_t getGlobalVariable(const char* varName);  // Preberi globalno spremenljivko
     void enableManualButtons(bool enable);  // Omogoči/onemogoči ročne gumbe

@@ -19,6 +19,20 @@ v katerem stanju se senzor ustavi. Signal mora imeti en čist naraščajoči rob
 na impulz; motnje ali odboji kontaktov lahko povzročijo napačno štetje.
 Pred uporabo stroja preverite štetje z znanim številom impulzov.
 
+## Mirovanje zaslona
+
+Samo na strani pgModeOFF (stran 1) se po 15 sekundah mirovanja izklopi
+osvetlitev zaslona Nextion. Pri tem morata biti oba vhoda S1 (ročno in
+avtomatsko) neaktivna in izhodi izklopljeni. Ob signalu na katerem koli
+vhodu S1, dotiku ali prehodu na drugo stran se obnovi shranjena svetlost
+Nextion (`dims`). Ob dotiku ali spremembi strani se čas mirovanja šteje
+znova. Na straneh z nastavitvami zaslon ostane prižgan.
+Vhodi se berejo približno vsakih 100 ms.
+
+Izklopi se samo osvetlitev, ne napajanje ali zaslon na dotik. ESP32 ostane
+aktiven, ker sta vhoda S1 povezana prek zaporednega vhodnega registra in ne
+neposredno na GPIO za prebujanje.
+
 ## Programske zahteve
 
 - PlatformIO

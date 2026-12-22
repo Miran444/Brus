@@ -37,6 +37,8 @@ NextionDisplay::NextionDisplay() {
     // Startup detection
     startupDetected = false;
     displayReady = false;  // Display še ni pripravljen
+    backlightEnabled = true;
+    backlightUpdatePending = false;
 }
 
 void NextionDisplay::begin() {
@@ -193,6 +195,21 @@ void NextionDisplay::sendCommand(const char* cmd) {
     endCommand();
 }
 
+void NextionDisplay::setBacklightEnabled(bool enabled) {
+    if (backlightEnabled != enabled) {
+        backlightEnabled = enabled;
+        backlightUpdatePending = true;
+    }
+    applyBacklight();
+}
+
+void NextionDisplay::applyBacklight() {
+    if (displayReady && backlightUpdatePending) {
+        sendCommand(backlightEnabled ? "dim=dims" : "dim=0");
+        backlightUpdatePending = false;
+    }
+}
+
 void NextionDisplay::endCommand() {
     // Nextion protokol zahteva 3x 0xFF na koncu vsake komande
     serial->write(0xFF);
@@ -304,6 +321,7 @@ void NextionDisplay::handleStartupSequence() {
     
     // Display še ni pripravljen za ukaze - čakamo na PAGE event
     displayReady = false;
+    backlightUpdatePending = !backlightEnabled;
     
     Serial.println("[NEXTION] ✓ Re-inicializacija končana");
     Serial.println("[NEXTION] Čakam na prvi PAGE event...");
@@ -493,6 +511,7 @@ bool NextionDisplay::processUnifiedEvent() {
             if (!displayReady) {
                 displayReady = true;
                 Serial.println("[NEXTION] ✓ Display pripravljen za ukaze");
+                applyBacklight();
             }
             
             // Pošlji SAMO kot string (ne pageCallback) da se ne kliče 2x

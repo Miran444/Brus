@@ -6,6 +6,7 @@
 #include "nextion.h"
 #include "as5600.h"
 #include "config.h"
+#include "idle_display.h"
 
 // Globalni objekti
 BrusInputs inputs;
@@ -14,6 +15,7 @@ AS5600 angleSensor;
 NextionDisplay display;
 AutoCycle autoCycle(&inputs, &outputs, &angleSensor, &display);
 Preferences preferences;
+IdleDisplayTimer idleDisplayTimer;
 
 // Časovniki
 unsigned long lastPrintTime = 0;
@@ -269,6 +271,10 @@ void setNumberWithLength(const char* objName, int32_t value);  // Number z avtom
 
 // ===== NEXTION CALLBACK FUNKCIJE =====
 void onNextionTouch(uint8_t pageId, uint8_t componentId, bool isPress) {
+  if (currentPage == 1) {
+    idleDisplayTimer.reset();
+    display.setBacklightEnabled(true);
+  }
   if (emergencyStopActive) return;
 
   if (isPress) {
@@ -1112,6 +1118,7 @@ void loop() {
   // Preverimo napajanje PRED vsakim update() klicem, da preprečimo lažne alarme
   checkPowerPresence();
   if (!powerPresent) {
+    idleDisplayTimer.reset();
     // Napajanje je izpadlo - pojdi v safe mode
     Serial.println("========================================");
     Serial.println("OPOZORILO: Napajanje iz usmernika IZPADLO!");
@@ -1172,6 +1179,17 @@ void loop() {
   }
 
   inputs.update();
+
+  uint16_t s1Inputs = inputs.getRawInputs() &
+      ((1U << IN_S1_ROCNO) | (1U << IN_S1_AVTOMATSKO));
+  bool displayIdle = s1Inputs == 0 &&
+      refState != REF_FIND_MIN_DOWN && refState != REF_FIND_MIN_UP &&
+      refState != REF_FIND_MAX && refState != REF_RETURN_WAIT &&
+      refState != REF_RETURN_MAX && !outputs.isSpindleMoving() &&
+      !outputs.isGrindingMotorOn() && !outputs.isWaterPumpOn() &&
+      !outputs.isKnifePusherOn();
+  display.setBacklightEnabled(!idleDisplayTimer.shouldBlank(
+      millis(), currentPage, displayIdle, DISPLAY_IDLE_TIMEOUT_MS));
 
   bool resetPressed = inputs.isResetPressed();
   if (resetPressed && !emergencyStopActive) {
@@ -2739,6 +2757,11 @@ void finishReferenceRun() {
 void handlePageChange(uint8_t newPage) {
   Serial.print("[PAGE] Preklop na stran ");
   Serial.println(newPage);
+
+  if (newPage != currentPage) {
+    idleDisplayTimer.reset();
+    display.setBacklightEnabled(true);
+  }
 
   if (emergencyStopActive) {
     showEmergencyStopStatus();

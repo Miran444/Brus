@@ -39,6 +39,7 @@ private:
     uint16_t readRawAngle();
     uint8_t readRegister8(uint8_t reg);
     uint16_t readRegister16(uint8_t regH, uint8_t regL);
+    bool tryReadRegister16(uint8_t regH, uint16_t& value);
     
 public:
     AS5600();
@@ -49,6 +50,7 @@ public:
     // Branje kota
     float getAngle();                       // Vrne trenutni kot (0-360°)
     float getCalibratedAngle(float offset = 0.0);  // Vrne kalibriran kot z offsetom
+    bool readCalibratedAngle(float offset, float& angle);
     uint16_t getRawValue() { return rawAngle; }
     
     // Detekcija naklona - ZASTARELO, ni več v uporabi

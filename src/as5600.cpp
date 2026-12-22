@@ -52,21 +52,26 @@ uint16_t AS5600::readRegister16(uint8_t regH, uint8_t regL) {
     // POMEMBNO: Preberi oba byte-a v ENI I2C transakciji!
     // Če preberemo v dveh ločenih transakcijah, se lahko register posodobi vmes
     // in dobimo "glitch" (HIGH byte od enega odčitka, LOW byte od drugega)
-    
+
+    uint16_t value;
+    return tryReadRegister16(regH, value) ? value : 0;
+}
+
+bool AS5600::tryReadRegister16(uint8_t regH, uint16_t& value) {
     wire->beginTransmission(i2cAddress);
     wire->write(regH);  // Nastavi naslov na HIGH byte
-    wire->endTransmission(false);  // false = repeated start (ne spusti vodila)
+    if (wire->endTransmission(false) != 0) return false;
     
     // Preberi 2 byte-a naenkrat (HIGH in LOW)
-    wire->requestFrom(i2cAddress, (uint8_t)2);
+    if (wire->requestFrom(i2cAddress, (uint8_t)2) != 2) return false;
     
     if (wire->available() >= 2) {
         uint8_t highByte = wire->read();
         uint8_t lowByte = wire->read();
-        return (highByte << 8) | lowByte;
+        value = (highByte << 8) | lowByte;
+        return true;
     }
-    
-    return 0;  // Napaka pri branju
+    return false;
 }
 
 uint16_t AS5600::readRawAngle() {
@@ -141,6 +146,21 @@ float AS5600::getCalibratedAngle(float offset) {
     }
     
     return calibrated;
+}
+
+bool AS5600::readCalibratedAngle(float offset, float& angle) {
+    if (!sensorPresent || !wire || !(getMagnetStatus() & 0x20)) return false;
+
+    uint16_t raw;
+    if (!tryReadRegister16(AS5600_RAW_ANGLE_H, raw) || raw >= 4096) return false;
+
+    angle = (raw * 360.0f) / 4096.0f - offset;
+    if (angle < 0.0f) {
+        angle += 360.0f;
+    } else if (angle >= 360.0f) {
+        angle -= 360.0f;
+    }
+    return true;
 }
 
 // ZASTARELO - TILT funkcionalnost ni več v uporabi

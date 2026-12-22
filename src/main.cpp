@@ -90,6 +90,7 @@ static int16_t receivedID6 = -1;  // xStartAngle × 10
 
 // Cache za periodične update-e na displayu (da ne pošiljamo istih ukazov večkrat)
 String lastStatusPg2Cache = "";    // Za tStatus_pg2 na page2
+String lastStatusPg5Cache = "";    // Za tStatus_pg5 na page5
 String lastPomikStatusCache = "";  // Za tPomik na page2/page3
 
 // Cache za page3 (pgModeAUTO)
@@ -128,13 +129,22 @@ enum ReferenceState {
   REF_IDLE = 0,           // Ni aktivno
   REF_FIND_MIN_DOWN = 1,  // Iščemo najnižjo točko (navzdol do S43 aktiven)
   REF_FIND_MIN_UP = 2,    // Gremo gor do S43 neaktiven + 0.5°
-  REF_FIND_MAX = 3        // Iščemo maksimalni kot (navzgor do S46)
+  REF_FIND_MAX = 3,       // Iščemo maksimalni kot (navzgor do S46)
+  REF_RETURN_WAIT = 4,
+  REF_RETURN_MAX = 5,
+  REF_ERROR = 6
 };
 ReferenceState refState = REF_IDLE;
+bool referenceRunCompleted = false;
+const char* const REFERENCE_COMPLETED_STATUS =
+    "REFERENCNI HOD ZAKLJUCEN!.  Za ponovni referencni hod pritisni START.";
 float measuredMinAngle = 0.0;
 float measuredMaxAngle = 0.0;
 float startMeasurementAngle = 0.0;  // Kot ko S43 postane neaktiven
 uint32_t refStartTime = 0;
+uint32_t refEndTime = 0;
+uint32_t refReturnStartTime = 0;
+float refAngleAtS46 = 0.0;
 uint32_t refRevolutions = 0;
 uint32_t lastRevCount = 0;
 #define ANGLE_TOLERANCE 0.5  // Toleranca 0.5° od S43/S46 stikal
@@ -237,6 +247,7 @@ void handleTouchRelease(uint8_t componentId);
 void handlePageChange(uint8_t newPage);
 void handleStringData(const String& data);
 bool startAutoCycleFromRequest();
+void setReferenceStatus(const char* status);
 void showEmergencyStopStatus();
 void restoreEmergencyStopStatus();
 void loadAnglesFromPreferences();
@@ -247,6 +258,7 @@ uint8_t speedToPWM(uint8_t percent);
 void startReferenceRun();
 void updateReferenceRun();
 void finishReferenceRun();
+void failReferenceReturn(const char* message);
 void updatePage7AngleDisplay();
 void updateBNastaviKoteText();
 void processSavedAngles();
@@ -280,6 +292,10 @@ void onNextionNumeric(int32_t value) {
 }
 
 bool startAutoCycleFromRequest() {
+  if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
+    Serial.println("[START_CYCLE] Zagon zavrnjen: poteka referenčni povratek.");
+    return false;
+  }
   if (inputs.getS1Mode() != MODE_AUTO) {
     Serial.println("[START_CYCLE] Zagon zavrnjen: stikalo ni v položaju AUTO.");
     return false;
@@ -337,13 +353,23 @@ bool startAutoCycleFromRequest() {
   return true;
 }
 
+void setReferenceStatus(const char* status) {
+  if (lastStatusPg5Cache != status) {
+    display.setText("tStatus_pg5", status);
+    lastStatusPg5Cache = status;
+  }
+}
+
 void showEmergencyStopStatus() {
   const char* statusObject = nullptr;
   switch (currentPage) {
     case 1: statusObject = "tStatus_pg1"; break;
     case 2: statusObject = "tStatus_pg2"; break;
     case 3: statusObject = "tStatus_pg3"; break;
-    case 5: statusObject = "tStatus_pg5"; break;
+    case 5:
+      statusObject = "tStatus_pg5";
+      lastStatusPg5Cache = "";
+      break;
     case 7: statusObject = "tStatus_pg7"; break;
     case 8: statusObject = "tStatus_pg8"; break;
     default: break;
@@ -424,7 +450,7 @@ void restoreEmergencyStopStatus() {
           : (!anglesCalibrated
               ? "Pritisnite START za referenčni hod"
               : "OPOZORILO: Referenčni hod bo prepisal obstoječe!");
-      display.setText("tStatus_pg5", status);
+      setReferenceStatus(status);
       break;
     }
     case 7:
@@ -846,7 +872,7 @@ void handleTouchPress(uint8_t componentId) {
           refState = REF_IDLE;
           
           display.setText("bRefStart", "START");
-          display.setText("tStatus_pg5", "Referenčni hod ustavljen");
+          setReferenceStatus("Referenčni hod ustavljen");
           
           // Preveri kot za ponovno omogočitev gumba
           float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
@@ -861,7 +887,7 @@ void handleTouchPress(uint8_t componentId) {
           Serial.print("[bRefStart] NAPAKA: Kot izven mej! Trenutni: ");
           Serial.print(currentAngle, 1);
           Serial.println("° (zahtevano: 0-30°)");
-          display.setText("tStatus_pg5", "NAPAKA: Pozicioniraj vreteno med 0-30°!");
+          setReferenceStatus("NAPAKA: Pozicioniraj vreteno med 0-30°!");
           break;
         }
         
@@ -1097,6 +1123,8 @@ void loop() {
     // Ustavi vse izhode (varnostno) - samo enkrat
     outputs.emergencyStop();
     autoCycle.stop();
+    refState = REF_IDLE;
+    referenceRunCompleted = false;
     
     // Pojdi v safe mode zanko - tukaj ostane dokler napajanje ne pride nazaj
     safeModeLoop();
@@ -1124,6 +1152,9 @@ void loop() {
   // ===== STARTUP SEKVENCA - Preveri če je display poslal startup signal =====
   // To se zgodi ob povrnitvi napajanja ko se display ponovno zažene
   if (display.wasStartupDetected()) {
+    if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
+      failReferenceReturn("NAPAKA: Zaslon se je ponovno zagnal med povratkom!");
+    }
     Serial.println("========================================");
     Serial.println("STARTUP RE-INICIALIZACIJA");
     Serial.println("Display se je ponovno zagnal (povrnitev napajanja)");
@@ -1191,7 +1222,10 @@ void loop() {
   }
   
   // ===== SIMULATOR MODE - Serial ukazi =====
-  if (Serial.available()) {
+  if ((refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) && Serial.available()) {
+    while (Serial.available()) Serial.read();
+    Serial.println("Serial ukaz prezrt med povratnim pomikom.");
+  } else if (Serial.available()) {
     String cmd = Serial.readStringUntil('\n');
     cmd.trim();
     
@@ -1462,16 +1496,17 @@ void loop() {
   
   // Če smo na page5 (pgRef) in izvajamo referenčni hod, posodabljaj
   if (currentPage == 5) {
-    if (refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP || refState == REF_FIND_MAX) {
+    if (refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
+        refState == REF_FIND_MAX || refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
       updateReferenceRun();
       
-      // Posodobi nCicleTime vsako sekundo med izvajanjem
-      static unsigned long lastTimeUpdate = 0;
-      if (currentMillis - lastTimeUpdate >= 1000) {
-        lastTimeUpdate = currentMillis;
-        unsigned long elapsedSeconds = (currentMillis - refStartTime) / 1000;
-        setNumberWithLength("nCicleTime", (int32_t)elapsedSeconds);
-      }
+      // // Posodobi nCicleTime vsako sekundo med izvajanjem
+      // static unsigned long lastTimeUpdate = 0;
+      // if (currentMillis - lastTimeUpdate >= 1000) {
+      //   lastTimeUpdate = currentMillis;
+      //   unsigned long elapsedSeconds = (currentMillis - refStartTime) / 1000;
+      //   setNumberWithLength("nCicleTime", (int32_t)elapsedSeconds);
+      // }
     } else if (refState == REF_IDLE) {
       // Če ref. hod ni aktiven, posodabljaj omogočenost bRefStart glede na kot
       static unsigned long lastRefButtonUpdate = 0;
@@ -1483,10 +1518,12 @@ void loop() {
         
         // Posodobi status če je izven mej
         if (!angleInRange) {
-          display.setText("tStatus_pg5", "NAPAKA: Pozicioniraj vreteno med 0-30°!");
+          setReferenceStatus("NAPAKA: Pozicioniraj vreteno med 0-30°!");
         }
-        else {
-          display.setText("tStatus_pg5", "Pritisni START za referenciranje");
+        else if (referenceRunCompleted) {
+          setReferenceStatus(REFERENCE_COMPLETED_STATUS);
+        } else {
+          setReferenceStatus("Pritisni START za referenciranje");
         }
       }
     }
@@ -1522,6 +1559,10 @@ void loop() {
     if (mode == MODE_OFF) Serial.println("OFF");
     else if (mode == MODE_MANUAL) Serial.println("MANUAL");
     else if (mode == MODE_AUTO) Serial.println("AUTO");
+
+    if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
+      failReferenceReturn("NAPAKA: Način se je spremenil med povratkom!");
+    }
     
     // Ob spremembi iz AUTO v karkoli drugega ustavi cikel
     if (lastMode == MODE_AUTO && mode != MODE_AUTO) {
@@ -1561,7 +1602,10 @@ void loop() {
   }
   
   // ===== PAGE 7 - NASTAVITEV KOTOV (deluje ne glede na način) =====
-  if (currentPage == 7 && (angleSettingMode == ANGLE_SET_START || angleSettingMode == ANGLE_SET_STOP)) {
+  if (currentPage == 5 && (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX)) {
+    // Povratni pomik upravlja referenčni hod, ne ročne komande.
+  }
+  else if (currentPage == 7 && (angleSettingMode == ANGLE_SET_START || angleSettingMode == ANGLE_SET_STOP)) {
     // Med nastavljanjem kotov - omogoči kontrolo vretena s tipkami S41/S42
     // Bypass preverjanja načina (true parameter)
     bool wantMoveDown = physicalMotionControlsArmed && inputs.isS41DownPressed(true);
@@ -2051,12 +2095,13 @@ void setXFloatValue(const char* objName, float value) {
   // Pošlji vrednost
   display.setNumber(objName, intValue);
   
-  // Debug izpis
+#if PRINT_DEBUG_NEX
   Serial.print("[xFloat] ");
   Serial.print(objName);
   Serial.print(" = ");
   Serial.print(value, 2);
   Serial.println("°");
+#endif
 }
 
 void resetXFloatCache() {
@@ -2069,7 +2114,9 @@ void resetXFloatCache() {
   // Resetiraj tudi Number cache
   setNumberWithLength(nullptr, 0);
   
+#if PRINT_DEBUG_NEX
   Serial.println("[xFloat] Cache resetiran - ob spremembi strani");
+#endif
 }
 
 void setNumberWithLength(const char* objName, int32_t value) {
@@ -2135,6 +2182,7 @@ void setNumberWithLength(const char* objName, int32_t value) {
   // Pošlji vrednost
   display.setNumber(objName, value);
   
+#if PRINT_DEBUG_NEX
   // Debug izpis
   Serial.print("[Number] ");
   Serial.print(objName);
@@ -2143,6 +2191,7 @@ void setNumberWithLength(const char* objName, int32_t value) {
   Serial.print(" (lenth=");
   Serial.print(lenth);
   Serial.println(")");
+#endif
 }
 
 /**
@@ -2443,12 +2492,14 @@ void startReferenceRun() {
   Serial.println("========================================");
   
   // Reset spremenljivk
+  referenceRunCompleted = false;
   measuredMinAngle = 0.0;
   measuredMaxAngle = 0.0;
   startMeasurementAngle = 0.0;
   refRevolutions = 0;
   lastRevCount = inputs.getRevolutions();
   refStartTime = 0;  // Začnemo meriti šele ko S43 postane neaktiven
+  refEndTime = 0;
   
   // Faza 1: Iskanje najnižje točke
   refState = REF_FIND_MIN_DOWN;
@@ -2462,7 +2513,7 @@ void startReferenceRun() {
   setNumberWithLength("nObrati", 0);
   setNumberWithLength("nCicleTime", 0);
   display.setNumber("xRevPerAngle", 0);
-  display.setText("tStatus_pg5", "FAZA 1A: Iskanje najnizje tocke\rVreteno gre navzdol do S43...");
+  setReferenceStatus("FAZA 1A: Iskanje najnizje tocke\rVreteno gre navzdol do S43...");
 }
 
 void updateReferenceRun() {
@@ -2480,7 +2531,7 @@ void updateReferenceRun() {
       delay(200);  // Kratka zakasnitev pred obratom smeri
       
       Serial.println("S43 aktiven - najnižja točka dosežena, obračam smer...");
-      display.setText("tStatus_pg5", "S43 AKTIVEN - najnizja tocka!\rObracam smer motorja...\rFAZA 1B: Vreteno gre gor");
+      setReferenceStatus("S43 AKTIVEN - najnizja tocka!\rObracam smer motorja...\rFAZA 1B: Vreteno gre gor");
       
       // Obrni smer - začni iti gor
       refState = REF_FIND_MIN_UP;
@@ -2496,7 +2547,6 @@ void updateReferenceRun() {
     if (!inputs.isSpindleAtBottom() && startMeasurementAngle == 0.0) {
       // S43 se je preklopil na "0" - začnemo merjenje!
       startMeasurementAngle = currentAngle;
-      refStartTime = millis();  // Začni merjenje časa
       
       Serial.print("S43 preklop na 0 - začetek merjenja pri ");
       Serial.print(startMeasurementAngle, 1);
@@ -2504,7 +2554,7 @@ void updateReferenceRun() {
       
       char statusMsg[200];
       sprintf(statusMsg, "S43 NEAKTIVEN - zacetek merjenja!\rKot: %.1f deg\rCakam +0.5 deg za minAngle...", startMeasurementAngle);
-      display.setText("tStatus_pg5", statusMsg);
+      setReferenceStatus(statusMsg);
     }
     
     // Če smo začeli merjenje, preveri ali smo prešli 0.5° od začetnega kota
@@ -2514,6 +2564,12 @@ void updateReferenceRun() {
       if (deltaNadjenih >= ANGLE_TOLERANCE) {
         // Prešli smo 0.5° - to je minAngle!
         measuredMinAngle = currentAngle;
+
+        // Resetiraj števec obratov - začnemo šteti od tu naprej
+        inputs.resetRevolutions();
+        lastRevCount = 0;
+        refRevolutions = 0;
+        refStartTime = millis();  // Začni merjenje časa        
         
         Serial.print("MIN kot dosežen: ");
         Serial.print(measuredMinAngle, 1);
@@ -2524,13 +2580,8 @@ void updateReferenceRun() {
         
         char statusMsg[200];
         sprintf(statusMsg, "MIN KOT DOLOCEN: %.1f deg\r(0.5 deg nad S43 preklopom)\rFAZA 2: Iskanje MAX kota...\rVreteno gre navzgor do S46", measuredMinAngle);
-        display.setText("tStatus_pg5", statusMsg);
-        
-        // Resetiraj števec obratov - začnemo šteti od tu naprej
-        inputs.resetRevolutions();
-        lastRevCount = 0;
-        refRevolutions = 0;
-        
+        setReferenceStatus(statusMsg);
+                
         // Preklopi na fazo 2
         refState = REF_FIND_MAX;
         Serial.println("Faza 2: Iskanje MAX kota - vreteno gre navzgor do S46...");
@@ -2555,9 +2606,19 @@ void updateReferenceRun() {
     if (inputs.isSpindleAtTop()) {
       // S46 je aktiven - dosežen MAX kot!
       outputs.stopSpindle();
-      
+
+      if (!angleSensor.readCalibratedAngle(as5600AngleOffset, refAngleAtS46)) {
+        failReferenceReturn("NAPAKA: Odčitek senzorja kota ni veljaven!");
+        return;
+      }
+
       // Max kot je 0.5° manj od trenutnega
-      measuredMaxAngle = currentAngle - ANGLE_TOLERANCE;
+      measuredMaxAngle = refAngleAtS46 - ANGLE_TOLERANCE;
+      if (measuredMaxAngle <= measuredMinAngle) {
+        failReferenceReturn("NAPAKA: Neveljaven MAX kot!");
+        return;
+      }
+      refEndTime = millis();
       
       Serial.print("S46 aktiven - MAX kot dosežen: ");
       Serial.print(measuredMaxAngle, 1);
@@ -2565,15 +2626,44 @@ void updateReferenceRun() {
       
       // Posodobi display - xMaxAngle je Xfloat format (*10)
       display.setNumber("xMaxAngle", (int32_t)(measuredMaxAngle * 10));
-      
-      char statusMsg[200];
-      sprintf(statusMsg, "S46 AKTIVEN!\rMAX KOT DOLOCEN: %.1f deg\r(-0.5 deg toleranca)\rIzracunavam statistiko...", measuredMaxAngle);
-      display.setText("tStatus_pg5", statusMsg);
-      
-      // Končaj referenčni hod
-      finishReferenceRun();
+
+      refReturnStartTime = millis();
+      refState = REF_RETURN_WAIT;
+      setReferenceStatus("S46 AKTIVEN!\rPovratni pomik do MAX kota...");
     }
   }
+  else if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
+    float returnAngle;
+    if (inputs.isTempAlarm()) {
+      failReferenceReturn("NAPAKA: Temperaturni alarm med povratkom!");
+    } else if (inputs.isSpindleAtBottom()) {
+      failReferenceReturn("NAPAKA: S43 aktiven med povratkom!");
+    } else if (millis() - refReturnStartTime >= SPINDLE_MOVE_TIMEOUT) {
+      failReferenceReturn("NAPAKA: Povratni pomik je potekel!");
+    } else if (!angleSensor.readCalibratedAngle(as5600AngleOffset, returnAngle)) {
+      failReferenceReturn("NAPAKA: Odčitek senzorja kota ni veljaven!");
+    } else if (returnAngle > refAngleAtS46 + ANGLE_TOLERANCE) {
+      failReferenceReturn("NAPAKA: Kot se med povratkom povečuje!");
+    } else if (returnAngle <= measuredMaxAngle) {
+      outputs.stopSpindle();
+      finishReferenceRun();
+    } else if (refState == REF_RETURN_WAIT && millis() - refReturnStartTime >= 200) {
+      refState = REF_RETURN_MAX;
+      outputs.moveSpindleDown(speedToPWM(50));
+    } else if (refState == REF_RETURN_MAX &&
+               (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_DOWN)) {
+      failReferenceReturn("NAPAKA: Povratni pomik je bil prekinjen!");
+    }
+  }
+}
+
+void failReferenceReturn(const char* message) {
+  outputs.stopSpindle();
+  refState = REF_ERROR;
+  referenceRunCompleted = false;
+  Serial.println(message);
+  display.setText("bRefStart", "RESET");
+  setReferenceStatus(message);
 }
 
 void finishReferenceRun() {
@@ -2582,11 +2672,13 @@ void finishReferenceRun() {
   display.setButtonState("bRefStart", true);
   // Na gumb napišemo "START" za ponovni referenčni hod
   display.setText("bRefStart", "START");
+
   // Izračunaj statistiko
-  float angleRange = measuredMaxAngle - measuredMinAngle;
+  float angleRange = refAngleAtS46 - measuredMinAngle;
   float revPerAngle = (refRevolutions > 0) ? (float)refRevolutions / angleRange : 0.0;
-  float elapsedTime = (millis() - refStartTime) / 1000.0;  // v sekundah
-  
+  float elapsedTime = (refEndTime - refStartTime) / 1000.0;  // v sekundah
+  angleRange = measuredMaxAngle - measuredMinAngle;
+
   Serial.println("========================================");
   Serial.println("REFERENČNI HOD - ZAKLJUČEN");
   Serial.println("========================================");
@@ -2639,10 +2731,8 @@ void finishReferenceRun() {
   Serial.println("Podatki shranjeni v NVS");
   
   // Končni status na displayu pgRef
-  char statusMsg[200];
-  sprintf(statusMsg, "REFERENCNI HOD ZAKLJUCEN!\rRazpon: %.1f deg | Obrati: %lu\rOb/deg: %.1f | Cas: %d s\rPodatki shranjeni v NVS", 
-          angleRange, refRevolutions, revPerAngle, (int)elapsedTime);
-  display.setText("tStatus_pg5", statusMsg);
+  referenceRunCompleted = true;
+  setReferenceStatus(REFERENCE_COMPLETED_STATUS);
 }
 
 // ===== PAGE CHANGE HANDLER =====
@@ -2654,12 +2744,19 @@ void handlePageChange(uint8_t newPage) {
     showEmergencyStopStatus();
     return;
   }
+
+  if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
+    failReferenceReturn("NAPAKA: Stran se je spremenila med povratkom!");
+    if (newPage == 5) return;
+    refState = REF_IDLE;
+  }
   
   // Resetiraj xFloat cache ob spremembi strani
   resetXFloatCache();
   
   // Resetiraj tudi cache za periodične update-e (da se ponovno pošljejo ukazi)
   lastStatusPg2Cache = "";
+  lastStatusPg5Cache = "";
   lastPomikStatusCache = "";
   
   // Resetiraj page3 cache
@@ -2815,6 +2912,7 @@ void handlePageChange(uint8_t newPage) {
       
       // Resetiraj stanje referenčnega hoda - nov začetek
       refState = REF_IDLE;
+      referenceRunCompleted = false;
       
       // Naloži globalne spremenljivke iz pgModeOFF (xMinAngle, xMaxAngle)
       // Te se avtomatsko nalagajo iz globalnih spremenljivk v Nextion GUI
@@ -2849,11 +2947,11 @@ void handlePageChange(uint8_t newPage) {
         display.setText("bRefStart", "START");
         // Statusno sporočilo
         if (!angleInRange) {
-          display.setText("tStatus_pg5", "NAPAKA: Pozicioniraj vreteno med 0-30°!");
+          setReferenceStatus("NAPAKA: Pozicioniraj vreteno med 0-30°!");
         } else if (!anglesCalibrated) {
-          display.setText("tStatus_pg5", "Pritisnite START za referenčni hod");
+          setReferenceStatus("Pritisnite START za referenčni hod");
         } else {
-          display.setText("tStatus_pg5", "OPOZORILO: Referenčni hod bo prepisal obstoječe!");
+          setReferenceStatus("OPOZORILO: Referenčni hod bo prepisal obstoječe!");
         }
       } else {
         display.setText("bRefStart", "STOP");

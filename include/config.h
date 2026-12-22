@@ -1,6 +1,9 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
+// Izpis ukazov za Nextion na PC Serial: 1 = vklop, 0 = izklop
+#define PRINT_DEBUG_NEX 0
+
 // ===== SPI PINS za SN65HVS882 =====
 #define SPI_MISO    36  // GPIO36 - MISO (data out from SN65HVS882)
 #define SPI_CLK     37  // GPIO37 - Clock

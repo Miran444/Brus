@@ -40,6 +40,8 @@ Nextiona, preden pošlje podatke za stran. Če potrditev ne prispe v treh
 sekundah, napako izpiše na serijski monitor; krmiljenje stroja med čakanjem
 še naprej deluje, ročni premiki, vezani na stran, pa so onemogočeni. Vsaka
 stran v HMI mora ob prikazu poslati svoj `PAGE:` dogodek.
+Ob ponovnem zagonu zaslona mora HMI poslati zagonsko zaporedje
+`00 00 00 FF FF FF 88 FF FF FF`, nato pa dogodke `PAGE:` za prikazane strani.
 
 ## Programske zahteve
 

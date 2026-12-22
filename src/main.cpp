@@ -1124,6 +1124,7 @@ void loop() {
   checkPowerPresence();
   if (!powerPresent) {
     idleDisplayTimer.reset();
+    display.discardPartialEvent();
     // Napajanje je izpadlo - pojdi v safe mode
     Serial.println("========================================");
     Serial.println("OPOZORILO: Napajanje iz usmernika IZPADLO!");

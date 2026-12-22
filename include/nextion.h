@@ -77,10 +77,7 @@ private:
     uint16_t errorCount;
     uint16_t eventsProcessed;
     
-    // Temporary buffer za startup sequence detection
-    uint8_t tempBuffer[10];  // Nextion startup: printh 00 00 00 ff ff ff 88 ff ff ff
-    uint8_t tempBufferSize;
-    bool hasTempData;
+    uint8_t startupBytesMatched;
     
     // Startup detection flag - signalizira da se je display ponovno zagnal
     bool startupDetected;
@@ -103,7 +100,7 @@ private:
     bool readTouchEventData(NextionTouchEvent& event);
     bool readStringEventData(String& data);
     bool readNumericEventData(int32_t& value);
-    bool detectStartupSequence();  // Preveri ali je v bufferju startup sekvenca
+    bool detectStartupSequence();
     void handleStartupSequence();  // Obdela re-inicializacijo po povrnitvi napajanja
     void applyBacklight();
     void sendPageRequest(uint8_t pageId);
@@ -115,6 +112,7 @@ public:
     void begin();
     void waitForStartup();  // Počakaj na startup sekvenco brez pošiljanja reset ukaza
     void update(unsigned long currentMillis);
+    void discardPartialEvent();
     
     // Callback registracija
     void onTouch(TouchEventCallback callback) { touchCallback = callback; }

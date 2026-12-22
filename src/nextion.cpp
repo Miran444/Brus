@@ -30,9 +30,7 @@ NextionDisplay::NextionDisplay() {
     errorCount = 0;
     eventsProcessed = 0;
     
-    // Temp buffer za startup sequence
-    tempBufferSize = 0;
-    hasTempData = false;
+    startupBytesMatched = 0;
     
     // Startup detection
     startupDetected = false;
@@ -230,63 +228,43 @@ void NextionDisplay::clearBuffer() {
         yield();
     }
     rxBufferIndex = 0;
+    startupBytesMatched = 0;
+}
+
+void NextionDisplay::discardPartialEvent() {
+    if (rxBufferIndex > 0 || startupBytesMatched > 0) {
+        Serial.println("[NEXTION] Nepopoln dogodek ob izpadu napajanja zavržen");
+        rxBufferIndex = 0;
+        startupBytesMatched = 0;
+    }
 }
 
 // ===== EVENT PROCESSING =====
 
 bool NextionDisplay::detectStartupSequence() {
-    // Nextion startup: printh 00 00 00 ff ff ff 88 ff ff ff (10 bytov)
-    if (serial->available() < 10) {
-        return false;
+    static const uint8_t startup[] = {0, 0, 0, 0xff, 0xff, 0xff, 0x88, 0xff, 0xff, 0xff};
+    while (serial->available()) {
+        if (serial->peek() != startup[startupBytesMatched]) {
+            Serial.println("[NEXTION] Nepopolno zagonsko zaporedje ali neveljaven ukaz 0x00");
+            startupBytesMatched = 0;
+            errorCount++;
+            return false;
+        }
+        serial->read();
+        lastRxTime = millis();
+        if (++startupBytesMatched == sizeof(startup)) {
+            startupBytesMatched = 0;
+            Serial.println("[NEXTION] ✓ Startup sekvenca zaznana (10B)");
+            startupDetected = true;
+            return true;
+        }
     }
-    
-    // Preberi 10 bytov v temp buffer
-    uint8_t buf[10];
-    size_t bytesRead = serial->readBytes(buf, 10);
-    
-    if (bytesRead != 10) {
-        // Shrani nepopolne byte v temp buffer za kasneje
-        tempBufferSize = bytesRead;
-        memcpy(tempBuffer, buf, bytesRead);
-        hasTempData = true;
-        return false;
-    }
-    
-    // Preveri startup sekvenco: 0x00 0x00 0x00 0xFF 0xFF 0xFF 0x88 0xFF 0xFF 0xFF
-    bool isStartup = (buf[0] == 0x00 && buf[1] == 0x00 && buf[2] == 0x00 &&
-                      buf[3] == 0xFF && buf[4] == 0xFF && buf[5] == 0xFF &&
-                      buf[6] == 0x88 && buf[7] == 0xFF && buf[8] == 0xFF && buf[9] == 0xFF);
-    
-    if (isStartup) {
-        Serial.println("[NEXTION] ✓ Startup sekvenca zaznana (10B)");
-        hasTempData = false;  // Počisti temp buffer
-        startupDetected = true;  // Nastavi flag za main.cpp
-        return true;
-    }
-    
-    // Če NI startup sekvenca, shrani byte v temp buffer da jih lahko obdelamo
-    tempBufferSize = 10;
-    memcpy(tempBuffer, buf, 10);
-    hasTempData = true;
-    
-    Serial.print("[NEXTION] ⚠ Ni startup (shranil 10B): ");
-    for (int i = 0; i < 10; i++) {
-        Serial.print("0x");
-        if (buf[i] < 0x10) Serial.print("0");
-        Serial.print(buf[i], HEX);
-        Serial.print(" ");
-    }
-    Serial.println();
-    
     return false;
 }
 
 void NextionDisplay::handleStartupSequence() {
     // Display se je ponovno zagnal (npr. po povrnitvi napajanja)
     // Display je že sam na page0 (intro stran) - NI POTREBNO pošiljati showPage(0)
-    
-    // Počisti buffer
-    clearBuffer();
     
     // Resetiraj statistiko
     resetStatistics();
@@ -314,63 +292,25 @@ void NextionDisplay::handleStartupSequence() {
     Serial.println("[NEXTION] ✓ Re-inicializacija končana");
     Serial.println("[NEXTION] Čakam na prvi PAGE event...");
     
-    // POMEMBNO: Počakaj da se display popolnoma priprav preden pošiljamo ukaze
-    // Display potrebuje nekaj časa po startup sekvenci preden je pripravljen
-    delay(100);
-    
     // NE kličemo pageCallback(0) - display bo sam poslal PAGE event
     // ko bo pripravljen in preklopil na naslednjo stran
 }
 
 bool NextionDisplay::readEvent() {
-    // Najprej preveri če imamo shranjene podatke v temp bufferju
-    // (ki niso bili startup sekvenca)
-    if (hasTempData && tempBufferSize > 0) {
-        Serial.print("[NEXTION] Procesiranje temp bufferja (");
-        Serial.print(tempBufferSize);
-        Serial.println(" bytov)");
-        
-        // Procesiraj byte iz temp bufferja
-        for (uint8_t i = 0; i < tempBufferSize; i++) {
-            uint8_t eventType = tempBuffer[i];
-            
-            // Terminator (0xFF) - preskoči
-            if (eventType == 0xFF) {
-                continue;
-            }
-            
-            Serial.print("[NEXTION] Temp byte [0x");
-            if (eventType < 0x10) Serial.print("0");
-            Serial.print(eventType, HEX);
-            Serial.println("] - obdelavam kot invalid");
-        }
-        
-        // Počisti temp buffer
-        hasTempData = false;
-        tempBufferSize = 0;
-        errorCount++;
-        return false;  // Poročamo da ni bilo validnega eventa
-    }
-    
     if (!serial->available()) {
         return false;
     }
-    
-    // POMEMBNO: Če se začne z 0x00, to je LAHKO startup sekvenca
-    // Počakaj da je vsaj 10 bytov preden začneš procesirati
-    if (serial->peek() == 0x00) {
-        // Če ni dovolj bytov, POČAKAJ (ne procesiraj kot invalid event!)
-        if (serial->available() < 10) {
-            return false;  // Počakaj na več podatkov
-        }
-        
-        // Zdaj imamo dovolj bytov - preveri za startup sekvenco
+
+    if (rxBufferIndex > 0) {
+        return processUnifiedEvent();
+    }
+
+    if (startupBytesMatched > 0 || serial->peek() == 0x00) {
         if (detectStartupSequence()) {
             handleStartupSequence();
-            return true;  // Startup sekvenca je bila obdelana
+            return true;
         }
-        // Če ni bila startup sekvenca, nadaljuj z normalnim procesiranjem
-        // (detectStartupSequence je že shranil byte v temp buffer)
+        return false;
     }
     
     // Preberi tip dogodka
@@ -416,71 +356,55 @@ bool NextionDisplay::readEvent() {
 }
 
 bool NextionDisplay::processUnifiedEvent() {
-    // Format: 0x23 [EVENT_NAME] [VALUE_BYTES] 0xFF 0xFF 0xFF
-    // Primer: 0x23 "PAGE:" 0x00 0xFF 0xFF 0xFF
-    
-    serial->read();  // Počisti 0x23
-    
-    // Preberi ime eventa (do ':')
-    String eventName = "";
-    unsigned long timeout = millis() + 1000;
-    
-    while (millis() < timeout) {
-        if (serial->available()) {
-            uint8_t c = serial->read();
-            
-            if (c == ':') {
-                eventName += (char)c;
-                break;  // Konec imena eventa
-            } else if (c == 0xFF) {
-                // Napaka - ne bi smeli dobiti terminatorja tukaj
-                Serial.println("[NEXTION] Unified event error: terminator before ':'");
-                return false;
-            } else {
-                eventName += (char)c;
-            }
+    while (serial->available()) {
+        if (rxBufferIndex > 0 &&
+            (serial->peek() == '#' || serial->peek() == 0x00) &&
+            memchr(rxBuffer, ':', rxBufferIndex) == nullptr) {
+            Serial.println("[NEXTION] Napaka: prekinjeno ime unified dogodka");
+            rxBufferIndex = 0;
+            errorCount++;
+            return false;
         }
-        yield();
+        uint8_t c = serial->read();
+        rxBuffer[rxBufferIndex++] = c;
+        lastRxTime = millis();
+        if (rxBufferIndex >= 3 && rxBuffer[rxBufferIndex - 1] == 0xff &&
+            rxBuffer[rxBufferIndex - 2] == 0xff && rxBuffer[rxBufferIndex - 3] == 0xff) {
+            break;
+        }
+        if (rxBufferIndex == sizeof(rxBuffer) - 1) {
+            Serial.println("[NEXTION] Napaka: predolg unified event");
+            rxBufferIndex = 0;
+            errorCount++;
+            return false;
+        }
     }
-    
-    if (!eventName.endsWith(":")) {
-        Serial.print("[NEXTION] Unified event error: invalid event name '");
-        Serial.print(eventName);
-        Serial.println("'");
+
+    if (rxBufferIndex < 3 || rxBuffer[rxBufferIndex - 1] != 0xff ||
+        rxBuffer[rxBufferIndex - 2] != 0xff || rxBuffer[rxBufferIndex - 3] != 0xff) {
         return false;
     }
-    
-    // Preberi vrednost (max 4 byte do 0xFF)
+
+    uint8_t end = rxBufferIndex - 3;
+    uint8_t pos = 1;
+    String eventName = "";
+    while (pos < end && rxBuffer[pos] != ':') {
+        eventName += static_cast<char>(rxBuffer[pos++]);
+    }
+    if (pos == end || end - pos - 1 > 4) {
+        Serial.println("[NEXTION] Napaka: neveljaven unified event");
+        rxBufferIndex = 0;
+        errorCount++;
+        return false;
+    }
+    eventName += ':';
+    ++pos;
     uint8_t valueBytes[4] = {0, 0, 0, 0};
     int valueCount = 0;
-    int ffCount = 0;
-    
-    timeout = millis() + 1000;
-    while (millis() < timeout && valueCount < 4) {
-        if (serial->available()) {
-            uint8_t c = serial->read();
-            
-            if (c == 0xFF) {
-                ffCount++;
-                if (ffCount >= 3) {
-                    break;  // Konec eventa
-                }
-            } else {
-                // Če smo že videli 0xFF ampak ni bilo 3x, to je napaka
-                if (ffCount > 0) {
-                    Serial.println("[NEXTION] Unified event error: invalid terminator sequence");
-                    return false;
-                }
-                valueBytes[valueCount++] = c;
-            }
-        }
-        yield();
+    while (pos < end) {
+        valueBytes[valueCount++] = rxBuffer[pos++];
     }
-    
-    if (ffCount < 3) {
-        Serial.println("[NEXTION] Unified event error: incomplete terminator");
-        return false;
-    }
+    rxBufferIndex = 0;
     
     // Debug izpis
     Serial.print("[NEXTION] Unified event: '");
@@ -1117,14 +1041,25 @@ bool NextionDisplay::parseAngleSettings(String data, float &startAngle, float &e
 }
 
 void NextionDisplay::update(unsigned long currentMillis) {
+    if ((startupBytesMatched > 0 || rxBufferIndex > 0) &&
+        static_cast<unsigned long>(millis() - lastRxTime) >= 1000) {
+        Serial.println("[NEXTION] Napaka: časovna omejitev nepopolnega dogodka");
+        startupBytesMatched = 0;
+        rxBufferIndex = 0;
+        errorCount++;
+    }
+
     // Procesiranje dogodkov
     const int MAX_EVENTS_PER_UPDATE = 10;
     int eventsThisUpdate = 0;
     
-    while (serial->available() && eventsThisUpdate < MAX_EVENTS_PER_UPDATE) {
+    while (!startupDetected && serial->available() && eventsThisUpdate < MAX_EVENTS_PER_UPDATE) {
         int availableBefore = serial->available();
         if (readEvent()) {
             eventsThisUpdate++;
+        }
+        if (startupDetected) {
+            break;
         }
         if (serial->available() >= availableBefore) {
             break;

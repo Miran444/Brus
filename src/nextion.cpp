@@ -39,6 +39,11 @@ NextionDisplay::NextionDisplay() {
     displayReady = false;  // Display še ni pripravljen
     backlightEnabled = true;
     backlightUpdatePending = false;
+    pageChangePending = false;
+    requestedPage = 0;
+    inFlightPage = 0;
+    pageRequestTime = 0;
+    pageTimeoutReported = false;
 }
 
 void NextionDisplay::begin() {
@@ -184,8 +189,8 @@ void NextionDisplay::waitForStartup() {
 }
 
 void NextionDisplay::sendCommand(const char* cmd) {
-    if (!displayReady) {
-        return;  // Ignoriraj ukaze dokler display ni pripravljen
+    if (!canSendPageData()) {
+        return;
     }
 #if PRINT_DEBUG_NEX
     Serial.print("[NX_comm ->] ");
@@ -204,7 +209,7 @@ void NextionDisplay::setBacklightEnabled(bool enabled) {
 }
 
 void NextionDisplay::applyBacklight() {
-    if (displayReady && backlightUpdatePending) {
+    if (canSendPageData() && backlightUpdatePending) {
         sendCommand(backlightEnabled ? "dim=dims" : "dim=0");
         backlightUpdatePending = false;
     }
@@ -225,24 +230,6 @@ void NextionDisplay::clearBuffer() {
         yield();
     }
     rxBufferIndex = 0;
-}
-
-void NextionDisplay::flushInvalidData() {
-    // Počisti buffer če vsebuje neznan format
-    int cleared = 0;
-    while (serial->available() && cleared < 50) {
-        uint8_t b = serial->read();
-        Serial.print("[NEXTION] Flush: 0x");
-        Serial.println(b, HEX);
-        cleared++;
-        yield();
-    }
-    if (cleared > 0) {
-        errorCount++;
-        Serial.print("[NEXTION] Flushed ");
-        Serial.print(cleared);
-        Serial.println(" invalid bytes");
-    }
 }
 
 // ===== EVENT PROCESSING =====
@@ -322,6 +309,7 @@ void NextionDisplay::handleStartupSequence() {
     // Display še ni pripravljen za ukaze - čakamo na PAGE event
     displayReady = false;
     backlightUpdatePending = !backlightEnabled;
+    pageChangePending = false;
     
     Serial.println("[NEXTION] ✓ Re-inicializacija končana");
     Serial.println("[NEXTION] Čakam na prvi PAGE event...");
@@ -396,6 +384,9 @@ bool NextionDisplay::readEvent() {
     
     // Invalid instruction (0x1A) - napaka: poslali smo neveljaven ukaz
     if (eventType == NEXTION_EVENT_INVALID_INSTRUCTION) {
+        if (serial->available() < 4) {
+            return false;
+        }
         serial->read();  // Počisti event type
         // Preberi še terminatorje (0xFF 0xFF 0xFF)
         if (serial->available() >= 3) {
@@ -412,6 +403,12 @@ bool NextionDisplay::readEvent() {
     // Nov unified protokol: začetek z 0x23 ("#")
     if (eventType == 0x23) {
         return processUnifiedEvent();
+    }
+
+    if (((eventType == NEXTION_EVENT_TOUCH_PRESS || eventType == NEXTION_EVENT_TOUCH_RELEASE) &&
+         serial->available() < 7) ||
+        (eventType == NEXTION_EVENT_NUMERIC && serial->available() < 8)) {
+        return false;
     }
     
     // Stari Nextion protokol (za backward compatibility)
@@ -506,13 +503,26 @@ bool NextionDisplay::processUnifiedEvent() {
             uint8_t pageId = valueBytes[0];
             Serial.print("[NEXTION] PAGE event: ");
             Serial.println(pageId);
+
+            if (pageChangePending) {
+                if (pageId != inFlightPage) {
+                    Serial.println("[NEXTION] Nepričakovana potrditev strani; čakam na zahtevano stran");
+                    return true;
+                }
+                if (requestedPage != inFlightPage) {
+                    sendPageRequest(requestedPage);
+                    return true;
+                }
+                pageChangePending = false;
+            }
+            lastStatus = "";
             
             // Display je pripravljen za ukaze šele po prvem PAGE eventu
             if (!displayReady) {
                 displayReady = true;
                 Serial.println("[NEXTION] ✓ Display pripravljen za ukaze");
-                applyBacklight();
             }
+            applyBacklight();
             
             // Pošlji SAMO kot string (ne pageCallback) da se ne kliče 2x
             // handleStringData že vsebuje logiko za PAGE eventi
@@ -642,12 +652,12 @@ bool NextionDisplay::processEvent(uint8_t eventType) {
             Serial.println(eventType, HEX);
             serial->read();  // Počisti prvi byte
             errorCount++;
-            break;
+            return false;
     }
     
     if (!success && eventType != 0xFF) {
         errorCount++;
-        flushInvalidData();
+        // A malformed event must not discard a following PAGE confirmation.
     }
     
     return success;
@@ -748,8 +758,8 @@ bool NextionDisplay::readNumericEventData(int32_t& value) {
 }
 
 void NextionDisplay::setText(const char* obj, const char* text) {
-    if (!displayReady) {
-        return;  // Ignoriraj ukaze dokler display ni pripravljen
+    if (!canSendPageData()) {
+        return;
     }
 #if PRINT_DEBUG_NEX
     Serial.print("[NX_text->] ");
@@ -766,8 +776,8 @@ void NextionDisplay::setText(const char* obj, const char* text) {
 }
 
 void NextionDisplay::setNumber(const char* obj, int32_t value) {
-    if (!displayReady) {
-        return;  // Ignoriraj ukaze dokler display ni pripravljen
+    if (!canSendPageData()) {
+        return;
     }
 #if PRINT_DEBUG_NEX
     Serial.print("[NX_number->] ");
@@ -782,6 +792,9 @@ void NextionDisplay::setNumber(const char* obj, int32_t value) {
 }
 
 void NextionDisplay::setProgress(const char* obj, int32_t value) {
+    if (!canSendPageData()) {
+        return;
+    }
     // Progress bar - vrednost 0-100
 #if PRINT_DEBUG_NEX
     Serial.print("[NX_progress->] ");
@@ -799,6 +812,19 @@ void NextionDisplay::showPage(uint8_t pageId) {
     if (!displayReady) {
         return;  // Ignoriraj ukaze dokler display ni pripravljen
     }
+    if (pageChangePending) {
+        requestedPage = pageId;
+        return;
+    }
+    pageChangePending = true;
+    requestedPage = pageId;
+    sendPageRequest(pageId);
+}
+
+void NextionDisplay::sendPageRequest(uint8_t pageId) {
+    inFlightPage = pageId;
+    pageRequestTime = millis();
+    pageTimeoutReported = false;
 #if PRINT_DEBUG_NEX
     Serial.print("[NX_page->] ");
     Serial.print("page ");
@@ -816,7 +842,7 @@ void NextionDisplay::sendRawCommand(const char* cmd) {
 
 void NextionDisplay::setGlobalVariable(const char* varName, int32_t value) {
     // Nastavi globalno spremenljivko (Variable v Nextion HMI)
-    if (!displayReady) {
+    if (!canSendPageData()) {
         return;  // Ignoriraj ukaze dokler display ni pripravljen
     }
 #if PRINT_DEBUG_NEX
@@ -832,6 +858,10 @@ void NextionDisplay::setGlobalVariable(const char* varName, int32_t value) {
 }
 
 int32_t NextionDisplay::getGlobalVariable(const char* varName) {
+    if (!canSendPageData()) {
+        Serial.println("[NEXTION] Branje spremenljivke ni mogoče med menjavo strani");
+        return -1;
+    }
     // Preberi globalno spremenljivko
     serial->print("get ");
     serial->print(varName);
@@ -941,6 +971,9 @@ void NextionDisplay::setAngleRange(float angleStart, float angleStop) {
 */
 
 void NextionDisplay::setStatus(const char* status) {
+    if (!canSendPageData() || currentPage != 3) {
+        return;
+    }
     if (String(status) != lastStatus) {
         setText("tStatus_pg3", status);
         lastStatus = String(status);
@@ -960,6 +993,9 @@ void NextionDisplay::setStatus(const char* status) {
 }
 
 void NextionDisplay::setButtonState(const char* button, bool enabled) {
+    if (!canSendPageData()) {
+        return;
+    }
     // Spremeni barvo texta buttona (aktiven/neaktiven)
     serial->print(button);
     serial->print(".pco=");
@@ -1086,10 +1122,22 @@ void NextionDisplay::update(unsigned long currentMillis) {
     int eventsThisUpdate = 0;
     
     while (serial->available() && eventsThisUpdate < MAX_EVENTS_PER_UPDATE) {
+        int availableBefore = serial->available();
         if (readEvent()) {
             eventsThisUpdate++;
         }
+        if (serial->available() >= availableBefore) {
+            break;
+        }
         yield();
+    }
+
+    if (pageChangePending && !pageTimeoutReported &&
+        static_cast<unsigned long>(millis() - pageRequestTime) >= 3000) {
+        Serial.print("[NEXTION] NAPAKA: Ni potrditve PAGE za stran ");
+        Serial.println(inFlightPage);
+        pageTimeoutReported = true;
+        errorCount++;
     }
     
     // Preveri health status

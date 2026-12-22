@@ -73,6 +73,7 @@ float as5600AngleOffset = 0.0;  // Offset za prikazovanje kota (nastavi z bSetZe
 // page8: pgMagCal (kalibracija magneta AS5600)
 uint8_t currentPage = 0;  // Trenutna stran
 S1Mode lastS1Mode = MODE_OFF;
+bool s1PageChangePending = false;
 
 // Page7 (pgAngle) - Nastavitev kotov
 enum AngleSettingMode {
@@ -276,6 +277,7 @@ void onNextionTouch(uint8_t pageId, uint8_t componentId, bool isPress) {
     display.setBacklightEnabled(true);
   }
   if (emergencyStopActive) return;
+  if (isPress && display.isPageChangePending()) return;
 
   if (isPress) {
     handleTouchPress(componentId);
@@ -382,12 +384,12 @@ void showEmergencyStopStatus() {
   }
 
   if (statusObject == nullptr) {
-    emergencyStopPreviousPage = currentPage;
-    emergencyStopPageFallback = true;
-    currentPage = 1;
-    display.setCurrentPage(currentPage);
-    display.showPage(currentPage);
-    statusObject = "tStatus_pg1";
+    if (!emergencyStopPageFallback) {
+      emergencyStopPreviousPage = currentPage;
+      emergencyStopPageFallback = true;
+    }
+    display.showPage(1);
+    return;
   }
 
   display.setText(statusObject, "POZOR - EMERGENCY STOP");
@@ -401,9 +403,7 @@ void restoreEmergencyStopStatus() {
             ? "Nastavite zacetni in koncni kot!"
             : "Preklopite stikalo na MAN ali AUTO!");
     display.setText("tStatus_pg1", page1Status);
-    currentPage = emergencyStopPreviousPage;
-    display.setCurrentPage(currentPage);
-    display.showPage(currentPage);
+    display.showPage(emergencyStopPreviousPage);
     emergencyStopPageFallback = false;
     return;
   }
@@ -589,7 +589,12 @@ void handleStringData(const String& data) {
     String pageHex = data.substring(5);
     uint8_t newPage = (uint8_t)strtol(pageHex.c_str(), NULL, 16);
     if (emergencyStopActive) {
-      if (newPage != currentPage) {
+      s1PageChangePending = false;
+      if (emergencyStopPageFallback && newPage == 1) {
+        currentPage = newPage;
+        display.setCurrentPage(newPage);
+        showEmergencyStopStatus();
+      } else if (newPage != currentPage) {
         display.showPage(currentPage);
       } else {
         showEmergencyStopStatus();
@@ -1265,7 +1270,6 @@ void loop() {
       if (page >= 0 && page <= 7) {
         Serial.print("TEST: Preklapljanje na page ");
         Serial.println(page);
-        currentPage = page;
         display.showPage(page);
       } else {
         Serial.println("NAPAKA: Page mora biti 0-7");
@@ -1287,15 +1291,18 @@ void loop() {
       else if (currentS1Mode == MODE_AUTO) Serial.println("AUTO");
       
       // Preklopi na ustrezno stran samo če smo na eni od mode strani (1,2,3)
-      if (currentPage >= 1 && currentPage <= 3) {
-        if (currentS1Mode == MODE_OFF && currentPage != 1) {
+      if ((currentPage >= 1 && currentPage <= 3) || s1PageChangePending) {
+        if (currentS1Mode == MODE_OFF && (currentPage != 1 || display.isPageChangePending())) {
           Serial.println("  -> Preklop na pgModeOFF");
+          s1PageChangePending = true;
           display.showPage(1);
-        } else if (currentS1Mode == MODE_MANUAL && currentPage != 2) {
+        } else if (currentS1Mode == MODE_MANUAL && (currentPage != 2 || display.isPageChangePending())) {
           Serial.println("  -> Preklop na pgModeMAN");
+          s1PageChangePending = true;
           display.showPage(2);
-        } else if (currentS1Mode == MODE_AUTO && currentPage != 3) {
+        } else if (currentS1Mode == MODE_AUTO && (currentPage != 3 || display.isPageChangePending())) {
           Serial.println("  -> Preklop na pgModeAUTO");
+          s1PageChangePending = true;
           display.showPage(3);
         }
       }
@@ -1605,13 +1612,13 @@ void loop() {
     if (mode == MODE_AUTO && lastMode != MODE_AUTO) {
       // Če nismo na page3 (pgModeAUTO), pojdi na page3
       // POMEMBNO: Samo če je sistem pripravljen (po PAGE event za stran 1)
-      if (currentPage != 3 && systemReady) {
+      if ((currentPage < 1 || currentPage > 3) && systemReady) {
         Serial.println("[MODE_AUTO] Preklop na page3 (pgModeAUTO)");
+        s1PageChangePending = true;
         display.showPage(3);
-        currentPage = 3;
       }
       // Posodobi bStart gumb glede na pripravljenost
-      if (systemReady) {
+      if (systemReady && !display.isPageChangePending()) {
         updateAutoModeReadiness();
       }
     }
@@ -1626,8 +1633,10 @@ void loop() {
   else if (currentPage == 7 && (angleSettingMode == ANGLE_SET_START || angleSettingMode == ANGLE_SET_STOP)) {
     // Med nastavljanjem kotov - omogoči kontrolo vretena s tipkami S41/S42
     // Bypass preverjanja načina (true parameter)
-    bool wantMoveDown = physicalMotionControlsArmed && inputs.isS41DownPressed(true);
-    bool wantMoveUp = physicalMotionControlsArmed && inputs.isS42UpPressed(true);
+    bool wantMoveDown = !display.isPageChangePending() &&
+        physicalMotionControlsArmed && inputs.isS41DownPressed(true);
+    bool wantMoveUp = !display.isPageChangePending() &&
+        physicalMotionControlsArmed && inputs.isS42UpPressed(true);
     
     // Posodobi začasni kot med nastavljanjem (real-time feedback)
     if (angleSettingMode == ANGLE_SET_START) {
@@ -1686,8 +1695,13 @@ void loop() {
     
     bool wantMoveDown = false;
     bool wantMoveUp = false;
+
+    if (display.isPageChangePending()) {
+      bGorPressed = false;
+      bDolPressed = false;
+    }
     
-    if (currentPage == 2) {
+    if (currentPage == 2 && !display.isPageChangePending()) {
       // Page2 (pgModeMAN) - ročno upravljanje - delujejo fizične tipke IN Nextion gumbi
       wantMoveDown = (physicalMotionControlsArmed && inputs.isS41DownPressed()) || bDolPressed;
       wantMoveUp = (physicalMotionControlsArmed && inputs.isS42UpPressed()) || bGorPressed;
@@ -2757,6 +2771,7 @@ void finishReferenceRun() {
 void handlePageChange(uint8_t newPage) {
   Serial.print("[PAGE] Preklop na stran ");
   Serial.println(newPage);
+  s1PageChangePending = false;
 
   if (newPage != currentPage) {
     idleDisplayTimer.reset();
@@ -2840,13 +2855,14 @@ void handlePageChange(uint8_t newPage) {
       // Preveri S1 stikalo in preklopi če je potrebno
       S1Mode mode = inputs.getS1Mode();
       lastS1Mode = mode;
-      lastMode = mode;  // Nastavi tudi lastMode, da prepreči dvojni preklop v loop()
       
       if (mode == MODE_MANUAL) {
         Serial.println("  -> S1 = MANUAL, preklop na pgModeMAN");
+        s1PageChangePending = true;
         display.showPage(2);
       } else if (mode == MODE_AUTO) {
         Serial.println("  -> S1 = AUTO, preklop na pgModeAUTO");
+        s1PageChangePending = true;
         display.showPage(3);
       } else {
         Serial.println("  -> S1 = OFF, ostajamo na pgModeOFF");

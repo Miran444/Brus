@@ -33,6 +33,14 @@ Izklopi se samo osvetlitev, ne napajanje ali zaslon na dotik. ESP32 ostane
 aktiven, ker sta vhoda S1 povezana prek zaporednega vhodnega registra in ne
 neposredno na GPIO za prebujanje.
 
+## Komunikacija z zaslonom
+
+Po zahtevi za menjavo strani ESP počaka na ustrezni dogodek `PAGE:` iz
+Nextiona, preden pošlje podatke za stran. Če potrditev ne prispe v treh
+sekundah, napako izpiše na serijski monitor; krmiljenje stroja med čakanjem
+še naprej deluje, ročni premiki, vezani na stran, pa so onemogočeni. Vsaka
+stran v HMI mora ob prikazu poslati svoj `PAGE:` dogodek.
+
 ## Programske zahteve
 
 - PlatformIO

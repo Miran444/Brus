@@ -87,6 +87,11 @@ private:
     bool displayReady;  // Ali je display pripravljen za sprejemanje ukazov
     bool backlightEnabled;
     bool backlightUpdatePending;
+    bool pageChangePending;
+    uint8_t requestedPage;
+    uint8_t inFlightPage;
+    unsigned long pageRequestTime;
+    bool pageTimeoutReported;
     
     // Helper funkcije
     void sendCommand(const char* cmd);
@@ -98,10 +103,11 @@ private:
     bool readTouchEventData(NextionTouchEvent& event);
     bool readStringEventData(String& data);
     bool readNumericEventData(int32_t& value);
-    void flushInvalidData();
     bool detectStartupSequence();  // Preveri ali je v bufferju startup sekvenca
     void handleStartupSequence();  // Obdela re-inicializacijo po povrnitvi napajanja
     void applyBacklight();
+    void sendPageRequest(uint8_t pageId);
+    bool canSendPageData() const { return displayReady && !pageChangePending; }
     
 public:
     NextionDisplay();
@@ -119,6 +125,7 @@ public:
     // Page management
     void setCurrentPage(uint8_t page) { currentPage = page; }
     uint8_t getCurrentPage() const { return currentPage; }
+    bool isPageChangePending() const { return pageChangePending; }
     
     // Pošiljanje podatkov na display
     void setMode(const char* mode);           // "OFF", "MANUAL", "AUTO"

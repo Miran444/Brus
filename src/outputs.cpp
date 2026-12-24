@@ -104,25 +104,6 @@ void BrusOutputs::setGrindingMotor(bool state) {
 #endif
 }
 
-void BrusOutputs::setKnifePusher(bool state) {
-    knifePusherOn = state;
-    
-    if (state) {
-#if PRINT_DEBUG_BPNEV
-        Serial.println(">> Kontrola cilindra noža ZAČETA - oscilacija NOTER/VEN");
-#endif
-        // Resetiraj napake
-        knifeCylinderError = false;
-        knifeCylinderErrorMsg = "";
-        // Začni z premakom noter
-        moveKnifeIn();
-    } else {
-#if PRINT_DEBUG_BPNEV
-        Serial.println(">> Kontrola cilindra noža USTAVLJENA");
-#endif
-        stopKnifeCylinder();
-    }
-}
 
 void BrusOutputs::setWaterPump(bool state) {
     waterPumpOn = state;
@@ -205,6 +186,27 @@ void BrusOutputs::stopSpindle() {
 }
 
 // ===== KONTROLA CILINDRA NOŽA =====
+
+void BrusOutputs::setKnifePusher(bool state) {
+    knifePusherOn = state;
+    
+    if (state) {
+#if PRINT_DEBUG_BPNEV
+        Serial.println(">> Kontrola cilindra noža ZAČETA - oscilacija NOTER/VEN");
+#endif
+        // Resetiraj napake
+        knifeCylinderError = false;
+        knifeCylinderErrorMsg = "";
+        // Začni z premakom noter
+        moveKnifeIn();
+    } else {
+#if PRINT_DEBUG_BPNEV
+        Serial.println(">> Kontrola cilindra noža USTAVLJENA");
+#endif
+        stopKnifeCylinder();
+    }
+}
+
 void BrusOutputs::moveKnifeIn() {
     if (!inputs) return;
     
@@ -304,10 +306,14 @@ void BrusOutputs::update() {
             knifeCylinderError = true;
             if (knifeCylinderState == KNIFE_MOVING_IN) {
                 knifeCylinderErrorMsg = "Varnostni cas cilindra! (NOTER)";
+ #if PRINT_DEBUG_ALARM               
                 Serial.println("!!! NAPAKA: Cilinder ni dosegel končnega položaja NOTER v 10s!");
+#endif
             } else {
                 knifeCylinderErrorMsg = "Varnostni cas cilindra! (VEN)";
+#if PRINT_DEBUG_ALARM               
                 Serial.println("!!! NAPAKA: Cilinder ni dosegel končnega položaja VEN v 10s!");
+#endif
             }
             stopKnifeCylinder();
             knifePusherOn = false;
@@ -317,7 +323,9 @@ void BrusOutputs::update() {
     
     // VARNOSTNO PREVERJANJE: Če sta obe stikali aktivirani, ustavi
     if (inputs->isKnifeIn() && inputs->isKnifeOut()) {
+#if PRINT_DEBUG_ALARM
         Serial.println("!!! NAPAKA: Obe končni stikali cilindra sta aktivirani! Ustavljam oscilacijo.");
+#endif
         knifeCylinderError = true;
         knifeCylinderErrorMsg = "Napaka: Obe končni stikali aktivirani!";
         stopKnifeCylinder();
@@ -364,8 +372,10 @@ void BrusOutputs::update() {
 
 // ===== VARNOST =====
 void BrusOutputs::emergencyStop() {
+#if PRINT_DEBUG_ALARM
     Serial.println("!!! EMERGENCY STOP !!!");
-    
+#endif
+
     // Izklop VSEH izhodov
     setGrindingMotor(false);  // Tudi izklopi črpalko
     setKnifePusher(false);
@@ -396,8 +406,9 @@ void BrusOutputs::safeState() {
     knifeMoveStartTime = 0;
     knifeCylinderError = false;
     knifeCylinderErrorMsg = "";
-    
+  
     Serial.println("Varno stanje nastavljeno - vsi izhodi LOW");
+
 }
 
 // ===== DEBUG =====

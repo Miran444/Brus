@@ -134,7 +134,7 @@ public:
     void setButtonState(const char* button, bool enabled);
     void setBrusState(bool active);
     void setPnevState(bool active);
-    void setSpindleStatus(bool moving, bool directionUp, uint8_t speed);
+    // void setSpindleStatus(bool moving, bool directionUp, uint8_t speed);
     
     // Pošiljanje komand
     void showPage(uint8_t pageId);            // Preklapljanje med zasloni

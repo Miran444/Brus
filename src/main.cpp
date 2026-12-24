@@ -768,10 +768,7 @@ void handleTouchPress(uint8_t componentId) {
         brusActive = !brusActive;
         outputs.setGrindingMotor(brusActive);
         display.setBrusState(brusActive);
-#if PRINT_DEBUG_BBRUS
-        Serial.print("[bBrus] Motor kamna: ");
-        Serial.println(brusActive ? "ON" : "OFF");
-#endif
+
         break;
         
       case 7: { // bPnev - toggle ventil noža (samo če je kot v mejah)
@@ -1657,7 +1654,7 @@ void loop() {
         outputs.stopSpindle();
         display.setText("tStatus_pg7", "ALARM: Max limit!");
 #if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen maksimalni limit!");
+        Serial.println("ALARM: Dosežen maksimalni limit kota!");
 #endif
         wantMoveUp = false;
       }
@@ -1665,7 +1662,7 @@ void loop() {
         outputs.stopSpindle();
         display.setText("tStatus_pg7", "ALARM: Min limit!");
 #if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen minimalni limit!");
+        Serial.println("ALARM: Dosežen minimalni limit kota!");
 #endif
         wantMoveDown = false;
       }
@@ -1724,7 +1721,7 @@ void loop() {
           display.setText("tStatus_pg2", "ALARM: Max limit!");
         }
 #if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen maksimalni limit!");
+        Serial.println("ALARM: Dosežen maksimalni limit kota!");
 #endif
         wantMoveUp = false;
       }
@@ -1736,7 +1733,7 @@ void loop() {
           display.setText("tStatus_pg2", "ALARM: Min limit!");
         }
 #if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen minimalni limit!");
+        Serial.println("ALARM: Dosežen minimalni limit kota!");
 #endif
         wantMoveDown = false;
       }
@@ -1950,7 +1947,17 @@ void loadAnglesFromPreferences() {
   // Naloži AS5600 nastavitve
   as5600DirCW = preferences.getBool("as5600DirCW", true);  // Privzeto CW
   as5600AngleOffset = preferences.getFloat("as5600Offset", 0.0);
+    
+  // Naloži hitrosti vretena
+  speedZacetni = preferences.getUChar("speedZacetni", 90);
+  speedSredina = preferences.getUChar("speedSredina", 75);
+  speedKoncni = preferences.getUChar("speedKoncni", 85);
+  speedRocno = preferences.getUChar("speedRocno", 80);
   
+  // Naloži referenčne obrate na stopinjo
+  uint32_t revPerAngleScaled = preferences.getUInt("revPerAngle", 0);
+  revPerAngle = (float)revPerAngleScaled / 10.0;  // Shranjeno kot × 10
+
   preferences.end();
   
   // Preveri ali sta kota nastavljena
@@ -1985,16 +1992,7 @@ void loadAnglesFromPreferences() {
     anglesCalibrated = false;
     Serial.println("OPOZORILO: Kalibracija ni opravljena - uporabite Ref na page3");
   }
-  
-  // Naloži hitrosti vretena
-  speedZacetni = preferences.getUChar("speedZacetni", 90);
-  speedSredina = preferences.getUChar("speedSredina", 75);
-  speedKoncni = preferences.getUChar("speedKoncni", 85);
-  speedRocno = preferences.getUChar("speedRocno", 80);
-  
-  // Naloži referenčne obrate na stopinjo
-  uint32_t revPerAngleScaled = preferences.getUInt("revPerAngle", 0);
-  revPerAngle = (float)revPerAngleScaled / 10.0;  // Shranjeno kot × 10
+
   
   Serial.println("Hitrosti naložene iz NVS:");
   Serial.print("  Začetni: ");

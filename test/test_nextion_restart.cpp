@@ -44,6 +44,17 @@ int main() {
     assert((pages == std::vector<int>{0, 1}));
 
     pages.clear();
+    Serial.text.clear();
+    append(page(2));
+    display.update(millis());
+    assert((pages == std::vector<int>{2}));
+#if PRINT_DEBUG_EVENTS
+    assert(Serial.text.find("[NEXTION] Unified event: 'PAGE:'") != std::string::npos);
+#else
+    assert(Serial.text.find("[NEXTION] Unified event: '") == std::string::npos);
+#endif
+
+    pages.clear();
     append({0, 0xff, 0xff, 0xff});
     append(page(1));
     for (int i = 0; i < 3 && pages.empty(); ++i) display.update(millis());

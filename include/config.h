@@ -1,8 +1,15 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-// Izpis ukazov za Nextion na PC Serial: 1 = vklop, 0 = izklop
-#define PRINT_DEBUG_NEX 0
+// Izpisi na PC Serial: 1 = vklop, 0 = izklop (po spremembi ponovno prevedi program)
+#define PRINT_DEBUG_NEX      0  // Ukazi, poslani na Nextion
+#define PRINT_DEBUG_INPUTS   0  // [INPUTS DEBUG] in spremenjeni vhodi
+#define PRINT_DEBUG_EVENTS   0  // [NEXTION] Unified event
+#define PRINT_DEBUG_ALARM    0  // Alarmi za temperaturo in meje vretena
+#define PRINT_DEBUG_BBRUS    0  // [bBrus] in motor kamna
+#define PRINT_DEBUG_BPNEV    0  // [bPnev] in stanje cilindra
+#define PRINT_DEBUG_SPINDLE  1  // Premiki vretena
+#define PRINT_DEBUG_STATUS   0  // Periodični izpis stanja
 
 // ===== SPI PINS za SN65HVS882 =====
 #define SPI_MISO    36  // GPIO36 - MISO (data out from SN65HVS882)

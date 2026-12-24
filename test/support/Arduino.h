@@ -59,11 +59,14 @@ private:
 
 class TestLog {
 public:
+    std::string text;
+    void print(const char* value) { text += value; }
+    void print(const String& value) { text += value.c_str(); }
     template <typename T> void print(const T&) {}
     template <typename T> void print(const T&, int) {}
     template <typename T> void println(const T&) {}
     template <typename T> void println(const T&, int) {}
-    void println() {}
+    void println() { text += '\n'; }
 };
 extern TestLog Serial;
 

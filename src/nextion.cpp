@@ -406,6 +406,7 @@ bool NextionDisplay::processUnifiedEvent() {
     }
     rxBufferIndex = 0;
     
+#if PRINT_DEBUG_EVENTS
     // Debug izpis
     Serial.print("[NEXTION] Unified event: '");
     Serial.print(eventName);
@@ -417,6 +418,7 @@ bool NextionDisplay::processUnifiedEvent() {
         Serial.print(" ");
     }
     Serial.println();
+#endif
     
     // Procesiranje glede na ime eventa
     eventsProcessed++;

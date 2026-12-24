@@ -48,6 +48,19 @@ Ob ponovnem zagonu zaslona mora HMI poslati zagonsko zaporedje
 - PlatformIO
 - Visual Studio Code
 
+## Izpisi na serijski monitor
+
+V `include/config.h` nastavite stikala `PRINT_DEBUG_*` na `1` za vklop
+ali `0` za izklop posameznih izpisov. Po spremembi program ponovno
+prevedite in naložite. Stikalo `PRINT_DEBUG_STATUS` upravlja periodični
+povzetek, ki lahko vsebuje tudi stanja izhodov in temperaturnega alarma.
+`PRINT_DEBUG_INPUTS` ob spremembi izpiše surovo 16-bitno stanje ter imena
+vseh spremenjenih vhodov in njihove nove surove vrednosti (0 ali 1). Vhod
+brez preslikave je označen s številko bita. Izpis ne vključuje S45, ki je
+priključen neposredno na GPIO42.
+Stikala ne vplivajo na delovanje stroja ali opozorila na zaslonu; drugi
+diagnostični in varnostni izpisi ostanejo aktivni.
+
 ## Navodila za uporabo
 
 1. Odprite projekt v VS Code s PlatformIO

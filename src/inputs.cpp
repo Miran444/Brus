@@ -1,5 +1,28 @@
 #include "inputs.h"
 
+#if PRINT_DEBUG_INPUTS
+static const char* inputName(uint8_t bit) {
+    switch (bit) {
+        case IN_S43_SAFETY:     return "IN_S43_SAFETY";
+        case IN_S42_GOR:        return "IN_S42_GOR";
+        case IN_S41_DOL:        return "IN_S41_DOL";
+        case IN_RESET:          return "IN_RESET";
+        case IN_S1_ROCNO:       return "IN_S1_ROCNO";
+        case IN_S1_AVTOMATSKO:  return "IN_S1_AVTOMATSKO";
+        case IN_START_CIKLA:    return "IN_START_CIKLA";
+        case IN_KNIFE_OUT:      return "IN_KNIFE_OUT";
+        case IN_KNIFE_IN:       return "IN_KNIFE_IN";
+        case IN_S2_NEPREKINJEN: return "IN_S2_NEPREKINJEN";
+        case IN_S2_4_CIKLE:     return "IN_S2_4_CIKLE";
+        case IN_S2_3_CIKLI:     return "IN_S2_3_CIKLI";
+        case IN_S2_2_CIKLA:     return "IN_S2_2_CIKLA";
+        case IN_S2_1_CIKEL:     return "IN_S2_1_CIKEL";
+        case IN_USER:           return "IN_USER";
+        default:                return nullptr;
+    }
+}
+#endif
+
 BrusInputs::BrusInputs() {
     inputState = 0;
     lastInputState = 0;
@@ -137,20 +160,6 @@ uint16_t BrusInputs::readSN65HVS882() {
     // 4. Združi oba čipa v 16-bitno vrednost
     uint16_t data = ((uint16_t)chip1 << 8) | chip2;
     
-    // DEBUG: Izpis posameznih čipov
-    static uint8_t lastChip1 = 0;
-    static uint8_t lastChip2 = 0;
-    if (chip1 != lastChip1 || chip2 != lastChip2) {
-        Serial.print("[SPI DEBUG] Chip1: 0x");
-        Serial.print(chip1, HEX);
-        Serial.print(" Chip2: 0x");
-        Serial.print(chip2, HEX);
-        Serial.print(" => 0x");
-        Serial.println(data, HEX);
-        lastChip1 = chip1;
-        lastChip2 = chip2;
-    }
-    
     return data;
 }
 
@@ -187,6 +196,7 @@ void BrusInputs::update() {
         lastInputState = inputState;
         inputState = readSN65HVS882();
         
+#if PRINT_DEBUG_INPUTS
         // ===== DEBUG: Izpis vhodov samo ob spremembi =====
         if (inputState != lastInputState) {
             Serial.print("[INPUTS DEBUG] 16-bit: ");
@@ -196,8 +206,27 @@ void BrusInputs::update() {
             }
             Serial.print(" (0x");
             Serial.print(inputState, HEX);
-            Serial.println(")");
+            Serial.print(") | Spremenjeni vhodi: ");
+            uint16_t changed = inputState ^ lastInputState;
+            bool first = true;
+            for (uint8_t bit = 0; bit < 16; bit++) {
+                if (!(changed & (1U << bit))) continue;
+                if (!first) Serial.print(", ");
+                first = false;
+                const char* name = inputName(bit);
+                if (name) {
+                    Serial.print(name);
+                } else {
+                    Serial.print("IN");
+                    Serial.print(bit);
+                    Serial.print(" (brez preslikave)");
+                }
+                Serial.print("=");
+                Serial.print((inputState >> bit) & 0x01);
+            }
+            Serial.println();
         }
+#endif
     }
     
     // Posodobi AS5600 encoder (če je inicializiran)

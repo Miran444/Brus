@@ -751,7 +751,6 @@ void handleTouchPress(uint8_t componentId) {
   if (currentPage == 2) {
     switch(componentId) {
       case 4: { // bGor - začni premik gor
-        Serial.println("[bGor] Vreteno GOR - START");
         bGorPressed = true;
         uint8_t pwmSpeed = speedToPWM(speedRocno);
         outputs.moveSpindleUp(pwmSpeed);
@@ -759,7 +758,6 @@ void handleTouchPress(uint8_t componentId) {
       }
         
       case 5: { // bDol - začni premik dol
-        Serial.println("[bDol] Vreteno DOL - START");
         bDolPressed = true;
         uint8_t pwmSpeed = speedToPWM(speedRocno);
         outputs.moveSpindleDown(pwmSpeed);
@@ -770,8 +768,10 @@ void handleTouchPress(uint8_t componentId) {
         brusActive = !brusActive;
         outputs.setGrindingMotor(brusActive);
         display.setBrusState(brusActive);
+#if PRINT_DEBUG_BBRUS
         Serial.print("[bBrus] Motor kamna: ");
         Serial.println(brusActive ? "ON" : "OFF");
+#endif
         break;
         
       case 7: { // bPnev - toggle ventil noža (samo če je kot v mejah)
@@ -782,9 +782,12 @@ void handleTouchPress(uint8_t componentId) {
             pnevActive = !pnevActive;
             outputs.setKnifePusher(pnevActive);
             display.setPnevState(pnevActive);
+#if PRINT_DEBUG_BPNEV
             Serial.print("[bPnev] Ventil noža: ");
             Serial.println(pnevActive ? "ON" : "OFF");
+#endif
           } else {
+#if PRINT_DEBUG_BPNEV
             Serial.print("[bPnev] NAPAKA: Kot izven mej! Trenutni: ");
             Serial.print(currentAngle, 1);
             Serial.print("°, Meje: ");
@@ -792,6 +795,7 @@ void handleTouchPress(uint8_t componentId) {
             Serial.print("-");
             Serial.print(calibratedMaxAngle, 1);
             Serial.println("°");
+#endif
             display.setText("tStatus_pg2", "NAPAKA: Kot izven mej!");
           }
         } else {
@@ -799,8 +803,10 @@ void handleTouchPress(uint8_t componentId) {
           pnevActive = !pnevActive;
           outputs.setKnifePusher(pnevActive);
           display.setPnevState(pnevActive);
+#if PRINT_DEBUG_BPNEV
           Serial.print("[bPnev] Ventil noža: ");
           Serial.println(pnevActive ? "ON" : "OFF");
+#endif
         }
         break;
       }
@@ -1085,13 +1091,11 @@ void handleTouchRelease(uint8_t componentId) {
   if (currentPage == 2) {
     switch(componentId) {
       case 4:  // bGor - ustavi premik
-        Serial.println("[bGor] Vreteno GOR - STOP");
         bGorPressed = false;
         outputs.stopSpindle();
         break;
         
       case 5:  // bDol - ustavi premik
-        Serial.println("[bDol] Vreteno DOL - STOP");
         bDolPressed = false;
         outputs.stopSpindle();
         break;
@@ -1652,13 +1656,17 @@ void loop() {
       if (wantMoveUp && currentAngle >= calibratedMaxAngle) {
         outputs.stopSpindle();
         display.setText("tStatus_pg7", "ALARM: Max limit!");
+#if PRINT_DEBUG_ALARM
         Serial.println("ALARM: Dosežen maksimalni limit!");
+#endif
         wantMoveUp = false;
       }
       if (wantMoveDown && currentAngle <= calibratedMinAngle) {
         outputs.stopSpindle();
         display.setText("tStatus_pg7", "ALARM: Min limit!");
+#if PRINT_DEBUG_ALARM
         Serial.println("ALARM: Dosežen minimalni limit!");
+#endif
         wantMoveDown = false;
       }
     }
@@ -1669,7 +1677,6 @@ void loop() {
       if (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_DOWN) {
         uint8_t pwmSpeed = speedToPWM(speedRocno);
         outputs.moveSpindleDown(pwmSpeed);
-        Serial.println("[PAGE7] Motor vretena DOL");
       }
     } 
     else if (wantMoveUp && !wantMoveDown) {
@@ -1677,14 +1684,12 @@ void loop() {
       if (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_UP) {
         uint8_t pwmSpeed = speedToPWM(speedRocno);
         outputs.moveSpindleUp(pwmSpeed);
-        Serial.println("[PAGE7] Motor vretena GOR");
       }
     } 
     else {
       // Nobena tipka ni pritisnjena - ustavi vreteno
       if (outputs.isSpindleMoving()) {
         outputs.stopSpindle();
-        Serial.println("[PAGE7] Motor vretena STOP");
       }
     }
   }
@@ -1718,7 +1723,9 @@ void loop() {
         } else if (currentPage == 2) {
           display.setText("tStatus_pg2", "ALARM: Max limit!");
         }
+#if PRINT_DEBUG_ALARM
         Serial.println("ALARM: Dosežen maksimalni limit!");
+#endif
         wantMoveUp = false;
       }
       if (wantMoveDown && currentAngle <= calibratedMinAngle) {
@@ -1728,7 +1735,9 @@ void loop() {
         } else if (currentPage == 2) {
           display.setText("tStatus_pg2", "ALARM: Min limit!");
         }
+#if PRINT_DEBUG_ALARM
         Serial.println("ALARM: Dosežen minimalni limit!");
+#endif
         wantMoveDown = false;
       }
     }
@@ -1769,7 +1778,9 @@ void loop() {
   if (inputs.isTempAlarm()) {
     outputs.emergencyStop();
     autoCycle.stop();
+#if PRINT_DEBUG_ALARM
     Serial.println("!!! TEMPERATURA ALARM - SISTEM USTAVLJEN !!!");
+#endif
   }
   
   // ===== PREVERJANJE NAPAK CILINDRA NOŽA =====
@@ -1814,6 +1825,7 @@ void loop() {
     
     // Izpiši samo ob spremembi
     if (stateChanged) {
+#if PRINT_DEBUG_STATUS
       // Serial output
       Serial.print("Mode: ");
       switch(mode) {
@@ -1864,6 +1876,7 @@ void loop() {
         
         Serial.println();
       }
+#endif
       
       // Shrani zadnje stanje
       lastPrintedMode = mode;

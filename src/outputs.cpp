@@ -95,25 +95,31 @@ void BrusOutputs::setGrindingMotor(bool state) {
     // Črpalka se avtomatsko vključi z motorjem kamna
     setWaterPump(state);
     
+#if PRINT_DEBUG_BBRUS
     if (state) {
         Serial.println(">> Motor brusnega kamna VKLOPLJEN (+ črpalka)");
     } else {
         Serial.println(">> Motor brusnega kamna IZKLOPLJEN (+ črpalka)");
     }
+#endif
 }
 
 void BrusOutputs::setKnifePusher(bool state) {
     knifePusherOn = state;
     
     if (state) {
+#if PRINT_DEBUG_BPNEV
         Serial.println(">> Kontrola cilindra noža ZAČETA - oscilacija NOTER/VEN");
+#endif
         // Resetiraj napake
         knifeCylinderError = false;
         knifeCylinderErrorMsg = "";
         // Začni z premakom noter
         moveKnifeIn();
     } else {
+#if PRINT_DEBUG_BPNEV
         Serial.println(">> Kontrola cilindra noža USTAVLJENA");
+#endif
         stopKnifeCylinder();
     }
 }
@@ -122,11 +128,13 @@ void BrusOutputs::setWaterPump(bool state) {
     waterPumpOn = state;
     // Črpalka nima več fizičnega izhoda - odstranjena iz hardware-a
     
+#if PRINT_DEBUG_BBRUS
     if (state) {
         Serial.println(">> Črpalka vode VKLOPLJENA (avtomatsko z motorjem)");
     } else {
         Serial.println(">> Črpalka vode IZKLOPLJENA");
     }
+#endif
 }
 
 // ===== KONTROLA MOTORJA VRETENA =====
@@ -158,8 +166,10 @@ void BrusOutputs::moveSpindleUp(uint8_t speed) {
     
     // Izpiši samo ob spremembi hitrosti ali smeri
     if (speed != lastSpindleSpeed || SPINDLE_UP != lastSpindleDir) {
+#if PRINT_DEBUG_SPINDLE
         Serial.print(">> Vreteno GOR, hitrost: ");
         Serial.println(speed);
+#endif
         lastSpindleSpeed = speed;
         lastSpindleDir = SPINDLE_UP;
     }
@@ -172,8 +182,10 @@ void BrusOutputs::moveSpindleDown(uint8_t speed) {
     
     // Izpiši samo ob spremembi hitrosti ali smeri
     if (speed != lastSpindleSpeed || SPINDLE_DOWN != lastSpindleDir) {
+#if PRINT_DEBUG_SPINDLE
         Serial.print(">> Vreteno DOL, hitrost: ");
         Serial.println(speed);
+#endif
         lastSpindleSpeed = speed;
         lastSpindleDir = SPINDLE_DOWN;
     }
@@ -185,7 +197,9 @@ void BrusOutputs::stopSpindle() {
     
     // Izpiši samo če se je hitrost spremenila (torej če je bilo vreteno v gibanju)
     if (lastSpindleSpeed != 0) {
+#if PRINT_DEBUG_SPINDLE
         Serial.println(">> Vreteno USTAVLJENO");
+#endif
         lastSpindleSpeed = 0;
     }
 }
@@ -206,7 +220,9 @@ void BrusOutputs::moveKnifeIn() {
     
     // Preveri če je že noter - če ja, začni premik VEN (oscilacija)
     if (inputs->isKnifeIn()) {
+#if PRINT_DEBUG_BPNEV
         Serial.println("   -> Cilinder: Že na položaju NOTER, začenjam premik VEN");
+#endif
         // Direktno vklopi ventil za VEN (brez rekurzivnega klica)
         digitalWrite(OUT_VENTIL_NOZ_IN, LOW);
         digitalWrite(OUT_VENTIL_NOZ_OUT, HIGH);
@@ -220,7 +236,9 @@ void BrusOutputs::moveKnifeIn() {
     digitalWrite(OUT_VENTIL_NOZ_OUT, LOW);
     knifeCylinderState = KNIFE_MOVING_IN;
     knifeMoveStartTime = millis();
+#if PRINT_DEBUG_BPNEV
     Serial.println("   -> Cilinder: Premikanje NOTER");
+#endif
 }
 
 void BrusOutputs::moveKnifeOut() {
@@ -238,7 +256,9 @@ void BrusOutputs::moveKnifeOut() {
     
     // Preveri če je že ven - če ja, začni premik NOTER (oscilacija)
     if (inputs->isKnifeOut()) {
+#if PRINT_DEBUG_BPNEV
         Serial.println("   -> Cilinder: Že na položaju VEN, začenjam premik NOTER");
+#endif
         // Direktno vklopi ventil za NOTER (brez rekurzivnega klica)
         digitalWrite(OUT_VENTIL_NOZ_IN, HIGH);
         digitalWrite(OUT_VENTIL_NOZ_OUT, LOW);
@@ -252,7 +272,9 @@ void BrusOutputs::moveKnifeOut() {
     digitalWrite(OUT_VENTIL_NOZ_OUT, HIGH);
     knifeCylinderState = KNIFE_MOVING_OUT;
     knifeMoveStartTime = millis();
+#if PRINT_DEBUG_BPNEV
     Serial.println("   -> Cilinder: Premikanje VEN");
+#endif
 }
 
 void BrusOutputs::stopKnifeCylinder() {
@@ -260,7 +282,9 @@ void BrusOutputs::stopKnifeCylinder() {
     digitalWrite(OUT_VENTIL_NOZ_OUT, LOW);
     knifeCylinderState = KNIFE_STOPPED;
     knifeMoveStartTime = 0;
+#if PRINT_DEBUG_BPNEV
     Serial.println("   -> Cilinder: USTAVLJEN");
+#endif
 }
 
 void BrusOutputs::update() {
@@ -305,7 +329,9 @@ void BrusOutputs::update() {
     if (knifeCylinderState == KNIFE_MOVING_IN) {
         // Premaknemo se NOTER - čakamo na senzor IN
         if (inputs->isKnifeIn()) {
+#if PRINT_DEBUG_BPNEV
             Serial.println("   -> Cilinder: Dosežen končni položaj NOTER");
+#endif
             // Ustavi ventile in pripravi za naslednji premik
             stopKnifeCylinder();
             delay(50);  // Kratka zakasnitev za stabilizacijo
@@ -316,7 +342,9 @@ void BrusOutputs::update() {
     else if (knifeCylinderState == KNIFE_MOVING_OUT) {
         // Premaknemo se VEN - čakamo na senzor OUT
         if (inputs->isKnifeOut()) {
+#if PRINT_DEBUG_BPNEV
             Serial.println("   -> Cilinder: Dosežen končni položaj VEN");
+#endif
             // Ustavi ventile in pripravi za naslednji premik
             stopKnifeCylinder();
             delay(50);  // Kratka zakasnitev za stabilizacijo
@@ -327,7 +355,9 @@ void BrusOutputs::update() {
     else if (knifeCylinderState == KNIFE_STOPPED && knifePusherOn) {
         // Če je ustavljen, ampak naj bi bil aktiven, začni oscilacijo
         // To se zgodi na začetku ali po napaki
+#if PRINT_DEBUG_BPNEV
         Serial.println("   -> Cilinder: Ponovno zaganjam oscilacijo");
+#endif
         moveKnifeIn();
     }
 }

@@ -22,6 +22,7 @@ private:
     uint8_t targetCycles;           // Število ciklov za izvesti (iz S2)
     uint8_t completedCycles;        // Število že izvedenih ciklov
     bool continuousMode;            // Ali je aktiven neprekinjeni način
+    bool upEntryPending;
     
     // Koti
     float angleStart;               // Začetni kot (višji)

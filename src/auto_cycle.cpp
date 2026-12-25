@@ -10,6 +10,7 @@ AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionD
     targetCycles = 0;
     completedCycles = 0;
     continuousMode = false;
+    upEntryPending = false;
     targetRevolutions = 0;
     startRevolutions = 0;
     errorOccurred = false;
@@ -108,6 +109,7 @@ void AutoCycle::begin() {
 void AutoCycle::enterState(CycleState newState) {
     state = newState;
     stateStartTime = millis();
+    upEntryPending = (newState == CYCLE_UP);
     
     Serial.print(">>> STATE: ");
     switch(state) {
@@ -397,19 +399,17 @@ void AutoCycle::processStateDown() {
         float maxExpected = revPerAngle * 1.3;
         
         if (actualRevPerAngle < minExpected) {
-            // Počasnejši pomik - možena zamašitev
-            Serial.print("OPOZORILO: Počasen spust! ");
+            Serial.print("OPOZORILO: Prehiter spust! ");
             Serial.print(actualRevPerAngle, 1);
             Serial.print(" obr/° (pričakovano: ");
             Serial.print(revPerAngle, 1);
             Serial.println(" obr/°)");
             
             char msg[50];
-            sprintf(msg, "OPOZORILO: Počasen spust!");
+            sprintf(msg, "OPOZORILO: Prehiter spust!");
             display->setStatus(msg);
         } else if (actualRevPerAngle > maxExpected) {
-            // Prehiter pomik - moženo drsenje
-            Serial.print("OPOZORILO: Prehiter spust! ");
+            Serial.print("OPOZORILO: Počasen spust! ");
             Serial.print(actualRevPerAngle, 1);
             Serial.print(" obr/° (pričakovano: ");
             Serial.print(revPerAngle, 1);
@@ -454,7 +454,8 @@ void AutoCycle::processStateUp() {
     unsigned long currentRevs = inputs->getRevolutions();
     
     // Prvi entry - začni dvig
-    if (millis() - stateStartTime < 50) {
+    if (upEntryPending) {
+        upEntryPending = false;
         startRevolutions = currentRevs;
         lastCheckedAngle = currentAngle;
         lastCheckedRevs = currentRevs;
@@ -578,19 +579,17 @@ void AutoCycle::processStateUp() {
         float maxExpected = revPerAngle * 1.3;
         
         if (actualRevPerAngle < minExpected) {
-            // Počasnejši pomik - možna zamašitev
-            Serial.print("OPOZORILO: Počasen dvig! ");
+            Serial.print("OPOZORILO: Prehiter dvig! ");
             Serial.print(actualRevPerAngle, 1);
             Serial.print(" obr/° (pričakovano: ");
             Serial.print(revPerAngle, 1);
             Serial.println(" obr/°)");
             
             char msg[50];
-            sprintf(msg, "OPOZORILO: Počasen dvig!");
+            sprintf(msg, "OPOZORILO: Prehiter dvig!");
             display->setStatus(msg);
         } else if (actualRevPerAngle > maxExpected) {
-            // Prehiter pomik - možno drsenje
-            Serial.print("OPOZORILO: Prehiter dvig! ");
+            Serial.print("OPOZORILO: Počasen dvig! ");
             Serial.print(actualRevPerAngle, 1);
             Serial.print(" obr/° (pričakovano: ");
             Serial.print(revPerAngle, 1);
@@ -614,7 +613,7 @@ void AutoCycle::processStateUp() {
     // Varnost - timeout (20 sekund)
     if (millis() - stateStartTime > SPINDLE_MOVE_TIMEOUT) {
         errorOccurred = true;
-        errorMessage = "TIMEOUT: Vreteno ni doseželo cilja!";
+        errorMessage = "TIMEOUT: Vreteno ni doseglo cilja!";
         outputs->stopSpindle();
         enterState(CYCLE_ERROR);
     }
@@ -681,6 +680,7 @@ void AutoCycle::reset() {
     targetCycles = 0;
     completedCycles = 0;
     continuousMode = false;
+    upEntryPending = false;
     targetRevolutions = 0;
     startRevolutions = 0;
     errorOccurred = false;

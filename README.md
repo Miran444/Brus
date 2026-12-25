@@ -19,6 +19,14 @@ v katerem stanju se senzor ustavi. Signal mora imeti en čist naraščajoči rob
 na impulz; motnje ali odboji kontaktov lahko povzročijo napačno štetje.
 Pred uporabo stroja preverite štetje z znanim številom impulzov.
 
+## Referenčni hod
+
+Referenčni hod uporablja najnižjo nastavljivo hitrost (50 %). Začetni spust
+do S43, dvig do S46 in povratek do varnega zgornjega kota so omejeni na
+20 sekund vsak; po prekoračitvi program ustavi vreteno in izpiše napako.
+Odziv je odvisen od izvajanja programske zanke, zato ta omejitev ne
+nadomešča neodvisnih varnostnih zaščit.
+
 ## Mirovanje zaslona
 
 Samo na strani pgModeOFF (stran 1) se po 15 sekundah mirovanja izklopi

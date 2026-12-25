@@ -138,19 +138,27 @@ enum ReferenceState {
   REF_ERROR = 6
 };
 ReferenceState refState = REF_IDLE;
+const uint8_t REFERENCE_SPEED_PERCENT = 100;
 bool referenceRunCompleted = false;
 const char* const REFERENCE_COMPLETED_STATUS =
-    "REFERENCNI HOD ZAKLJUCEN!.  Za ponovni referencni hod pritisni START.";
+    "REFERENCNI HOD ZAKLJUCEN. Za ponovni referencni hod pritisni START.";
 float measuredMinAngle = 0.0;
 float measuredMaxAngle = 0.0;
 float startMeasurementAngle = 0.0;  // Kot ko S43 postane neaktiven
 uint32_t refStartTime = 0;
 uint32_t refEndTime = 0;
+uint32_t refMotionStartTime = 0;
 uint32_t refReturnStartTime = 0;
 float refAngleAtS46 = 0.0;
 uint32_t refRevolutions = 0;
 uint32_t lastRevCount = 0;
 #define ANGLE_TOLERANCE 0.5  // Toleranca 0.5° od S43/S46 stikal
+
+bool isReferenceRunActive() {
+  return refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
+         refState == REF_FIND_MAX || refState == REF_RETURN_WAIT ||
+         refState == REF_RETURN_MAX;
+}
 
 // Deklaracije funkcij
 void handleTouchPress(uint8_t componentId);
@@ -300,8 +308,8 @@ void onNextionNumeric(int32_t value) {
 }
 
 bool startAutoCycleFromRequest() {
-  if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
-    Serial.println("[START_CYCLE] Zagon zavrnjen: poteka referenčni povratek.");
+  if (isReferenceRunActive()) {
+    Serial.println("[START_CYCLE] Zagon zavrnjen: poteka referenčni hod.");
     return false;
   }
   if (inputs.getS1Mode() != MODE_AUTO) {
@@ -1166,8 +1174,8 @@ void loop() {
   // ===== STARTUP SEKVENCA - Preveri če je display poslal startup signal =====
   // To se zgodi ob povrnitvi napajanja ko se display ponovno zažene
   if (display.wasStartupDetected()) {
-    if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
-      failReferenceReturn("NAPAKA: Zaslon se je ponovno zagnal med povratkom!");
+    if (isReferenceRunActive()) {
+      failReferenceReturn("NAPAKA: Zaslon se je ponovno zagnal med referenciranjem!");
     }
     Serial.println("========================================");
     Serial.println("STARTUP RE-INICIALIZACIJA");
@@ -1190,9 +1198,7 @@ void loop() {
   uint16_t s1Inputs = inputs.getRawInputs() &
       ((1U << IN_S1_ROCNO) | (1U << IN_S1_AVTOMATSKO));
   bool displayIdle = s1Inputs == 0 &&
-      refState != REF_FIND_MIN_DOWN && refState != REF_FIND_MIN_UP &&
-      refState != REF_FIND_MAX && refState != REF_RETURN_WAIT &&
-      refState != REF_RETURN_MAX && !outputs.isSpindleMoving() &&
+      !isReferenceRunActive() && !outputs.isSpindleMoving() &&
       !outputs.isGrindingMotorOn() && !outputs.isWaterPumpOn() &&
       !outputs.isKnifePusherOn();
   display.setBacklightEnabled(!idleDisplayTimer.shouldBlank(
@@ -1247,9 +1253,10 @@ void loop() {
   }
   
   // ===== SIMULATOR MODE - Serial ukazi =====
-  if ((refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) && Serial.available()) {
-    while (Serial.available()) Serial.read();
-    Serial.println("Serial ukaz prezrt med povratnim pomikom.");
+  if (isReferenceRunActive() && Serial.available()) {
+    int available = Serial.available();
+    while (available-- > 0) Serial.read();
+    Serial.println("Serial ukaz prezrt med referenčnim hodom.");
   } else if (Serial.available()) {
     String cmd = Serial.readStringUntil('\n');
     cmd.trim();
@@ -1523,8 +1530,7 @@ void loop() {
   
   // Če smo na page5 (pgRef) in izvajamo referenčni hod, posodabljaj
   if (currentPage == 5) {
-    if (refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
-        refState == REF_FIND_MAX || refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
+    if (isReferenceRunActive()) {
       updateReferenceRun();
       
       // // Posodobi nCicleTime vsako sekundo med izvajanjem
@@ -1587,8 +1593,8 @@ void loop() {
     else if (mode == MODE_MANUAL) Serial.println("MANUAL");
     else if (mode == MODE_AUTO) Serial.println("AUTO");
 
-    if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
-      failReferenceReturn("NAPAKA: Način se je spremenil med povratkom!");
+    if (isReferenceRunActive()) {
+      failReferenceReturn("NAPAKA: Način se je spremenil med referenciranjem!");
     }
     
     // Ob spremembi iz AUTO v karkoli drugega ustavi cikel
@@ -1629,8 +1635,8 @@ void loop() {
   }
   
   // ===== PAGE 7 - NASTAVITEV KOTOV (deluje ne glede na način) =====
-  if (currentPage == 5 && (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX)) {
-    // Povratni pomik upravlja referenčni hod, ne ročne komande.
+  if (currentPage == 5 && isReferenceRunActive()) {
+    // Premik upravlja referenčni hod, ne ročne komande.
   }
   else if (currentPage == 7 && (angleSettingMode == ANGLE_SET_START || angleSettingMode == ANGLE_SET_STOP)) {
     // Med nastavljanjem kotov - omogoči kontrolo vretena s tipkami S41/S42
@@ -2549,8 +2555,9 @@ void startReferenceRun() {
   refState = REF_FIND_MIN_DOWN;
   Serial.println("Faza 1: Iskanje najnižje točke - vreteno gre navzdol do S43 aktiven...");
   
-  // Začni premik navzdol s hitrostjo speedSredina
-  uint8_t pwmSpeed = speedToPWM(speedSredina);
+  // Začni premik navzdol z najmanjšo nastavljivo hitrostjo
+  uint8_t pwmSpeed = speedToPWM(REFERENCE_SPEED_PERCENT);
+  refMotionStartTime = millis();
   outputs.moveSpindleDown(pwmSpeed);
   
   // Posodobi display page5 (pgRef)
@@ -2561,6 +2568,13 @@ void startReferenceRun() {
 }
 
 void updateReferenceRun() {
+  if ((refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
+       refState == REF_FIND_MAX) &&
+      millis() - refMotionStartTime >= SPINDLE_MOVE_TIMEOUT) {
+    failReferenceReturn("NAPAKA: Cas referencnega pomika je potekel!");
+    return;
+  }
+
   float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
   
   // Posodobi nObrati med izvajanjem
@@ -2580,7 +2594,8 @@ void updateReferenceRun() {
       // Obrni smer - začni iti gor
       refState = REF_FIND_MIN_UP;
       Serial.println("Faza 1B: Vreteno gre gor - čakam S43 neaktiven + 0.5°...");
-      uint8_t pwmSpeed = speedToPWM(speedSredina);
+      uint8_t pwmSpeed = speedToPWM(REFERENCE_SPEED_PERCENT);
+      refMotionStartTime = millis();
       outputs.moveSpindleUp(pwmSpeed);
     }
   }
@@ -2683,9 +2698,9 @@ void updateReferenceRun() {
     } else if (inputs.isSpindleAtBottom()) {
       failReferenceReturn("NAPAKA: S43 aktiven med povratkom!");
     } else if (millis() - refReturnStartTime >= SPINDLE_MOVE_TIMEOUT) {
-      failReferenceReturn("NAPAKA: Povratni pomik je potekel!");
+      failReferenceReturn("NAPAKA: Cas povratnega pomika je potekel!");
     } else if (!angleSensor.readCalibratedAngle(as5600AngleOffset, returnAngle)) {
-      failReferenceReturn("NAPAKA: Odčitek senzorja kota ni veljaven!");
+      failReferenceReturn("NAPAKA: Odcitek senzorja kota ni veljaven!");
     } else if (returnAngle > refAngleAtS46 + ANGLE_TOLERANCE) {
       failReferenceReturn("NAPAKA: Kot se med povratkom povečuje!");
     } else if (returnAngle <= measuredMaxAngle) {
@@ -2693,7 +2708,7 @@ void updateReferenceRun() {
       finishReferenceRun();
     } else if (refState == REF_RETURN_WAIT && millis() - refReturnStartTime >= 200) {
       refState = REF_RETURN_MAX;
-      outputs.moveSpindleDown(speedToPWM(50));
+      outputs.moveSpindleDown(speedToPWM(REFERENCE_SPEED_PERCENT));
     } else if (refState == REF_RETURN_MAX &&
                (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_DOWN)) {
       failReferenceReturn("NAPAKA: Povratni pomik je bil prekinjen!");
@@ -2795,8 +2810,8 @@ void handlePageChange(uint8_t newPage) {
     return;
   }
 
-  if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
-    failReferenceReturn("NAPAKA: Stran se je spremenila med povratkom!");
+  if (isReferenceRunActive()) {
+    failReferenceReturn("NAPAKA: Stran se je spremenila med referenciranjem!");
     if (newPage == 5) return;
     refState = REF_IDLE;
   }
@@ -2970,8 +2985,7 @@ void handlePageChange(uint8_t newPage) {
       setXFloatValue("xMinAngle", calibratedMinAngle);
       setXFloatValue("xMaxAngle", calibratedMaxAngle);
       
-      // Naloži hitrost iz preferences (speedSredina)
-      setNumberWithLength("nSpeed", (int32_t)(speedSredina));  // Number z avtomatskim lenth
+      setNumberWithLength("nSpeed", REFERENCE_SPEED_PERCENT);
       
       // Resetiraj prikaze (samo če ref. hod ni aktiven)
       if (refState == REF_IDLE) {

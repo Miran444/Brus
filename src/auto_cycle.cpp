@@ -620,6 +620,7 @@ void AutoCycle::processStateError() {
         Serial.println(errorMessage);
         
         // Status na display
+        display->setStatusError(true);
         display->setStatus(errorMessage.c_str());
         
         // Gumb bStart naj prikazuje "RESET"
@@ -645,6 +646,9 @@ void AutoCycle::stop() {
 }
 
 void AutoCycle::reset() {
+    if (errorOccurred) {
+        display->setStatusError(false);
+    }
     state = CYCLE_IDLE;
     targetCycles = 0;
     completedCycles = 0;

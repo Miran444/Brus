@@ -501,6 +501,7 @@ void restoreEmergencyStopStatus() {
     case 3:
       lastStatusPg3 = "";
       lastBStartText = "";
+      display.setStatusError(autoCycle.hasError());
       if (autoCycle.hasError()) {
         display.setText("bStart", "RESET");
         display.setText("tStatus_pg3", "NAPAKA - pritisnite RESET");
@@ -3286,6 +3287,7 @@ void handlePageChange(uint8_t newPage) {
       
     case 3: { // pgModeAUTO
       Serial.println("  -> pgModeAUTO (avtomatski način)");
+      display.setStatusError(autoCycle.hasError());
       
       // Najprej pošlji trenutni kot xAngle
       float displayAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
@@ -3307,6 +3309,7 @@ void handlePageChange(uint8_t newPage) {
       // Nastavi tekst gumba bStart glede na stanje cikla
       if (autoCycle.hasError()) {
         display.setText("bStart", "RESET");
+        display.setStatus(autoCycle.getErrorMessage().c_str());
       } else if (autoCycle.isRunning()) {
         display.setText("bStart", "STOP");
       } else {

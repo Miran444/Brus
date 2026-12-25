@@ -128,6 +128,7 @@ public:
     // Pošiljanje podatkov na display
     void setMode(const char* mode);           // "OFF", "MANUAL", "AUTO"
     void setStatus(const char* status);       // "Stop", "Pripravljen", "Run", "Alarm"
+    void setStatusError(bool error);
     void setCycles(uint8_t current, uint8_t target);
     // void setAngle(float angle);  // ZAKOMENTIRANO - tAngle objekt ne obstaja več
     // void setAngleRange(float angleStart, float angleStop);  // ZAKOMENTIRANO - xAngleStart/Stop se pošljeta pri preklopu strani

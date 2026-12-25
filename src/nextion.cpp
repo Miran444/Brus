@@ -918,6 +918,13 @@ void NextionDisplay::setStatus(const char* status) {
     }
 }
 
+void NextionDisplay::setStatusError(bool error) {
+    if (!canSendPageData() || currentPage != 3) {
+        return;
+    }
+    sendCommand(error ? "tStatus_pg3.pco=63488" : "tStatus_pg3.pco=0");
+}
+
 void NextionDisplay::setButtonState(const char* button, bool enabled) {
     if (!canSendPageData()) {
         return;

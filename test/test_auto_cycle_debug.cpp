@@ -11,6 +11,7 @@ static unsigned long testRevolutions = 0;
 static std::string displayStatus;
 static unsigned int emergencyStops = 0;
 static unsigned int resetButtonUpdates = 0;
+static bool statusError = false;
 
 BrusInputs::BrusInputs() {}
 unsigned long BrusInputs::getRevolutions() { return testRevolutions; }
@@ -26,6 +27,7 @@ AS5600::AS5600() {}
 float AS5600::getCalibratedAngle(float) { return testAngle; }
 NextionDisplay::NextionDisplay() {}
 void NextionDisplay::setStatus(const char* status) { displayStatus = status; }
+void NextionDisplay::setStatusError(bool error) { statusError = error; }
 void NextionDisplay::setNumber(const char*, int32_t) {}
 void NextionDisplay::setText(const char*, const char*) { ++resetButtonUpdates; }
 
@@ -90,12 +92,14 @@ int main() {
     cycle.update();
     cycle.update();
     assert(displayStatus == "NAPAKA: Motor se ne vrti!");
+    assert(statusError);
     assert(countMessages("!!! NAPAKA V CIKLU !!!") == 1);
     assert(emergencyStops == 1);
     assert(resetButtonUpdates == 1);
 
     // Med vrtenjem velja časovna omejitev pozicioniranja
     cycle.reset();
+    assert(!statusError);
     testAngle = 10;
     cycle.start(1, 18, 5, 0, 30, true, 90, 75, 85, 0, 5000, 7000);
     cycle.update();
@@ -115,6 +119,7 @@ int main() {
     cycle.update();
     cycle.update();
     assert(displayStatus == "Timeout: premik v start");
+    assert(statusError);
     assert(countMessages("!!! NAPAKA V CIKLU !!!") == 2);
     assert(emergencyStops == 2);
     assert(resetButtonUpdates == 2);

@@ -69,6 +69,18 @@ int main() {
         assert(millis() - before < 100);
     }
     assert((pages == std::vector<int>{3}));
+    HardwareSerial::instance->outgoing.clear();
+    display.setStatusError(true);
+    display.setStatusError(false);
+    assert(HardwareSerial::instance->outgoing ==
+           std::string("tStatus_pg3.pco=63488\xff\xff\xff"
+                       "tStatus_pg3.pco=0\xff\xff\xff"));
+
+    display.setCurrentPage(2);
+    HardwareSerial::instance->outgoing.clear();
+    display.setStatusError(true);
+    assert(HardwareSerial::instance->outgoing.empty());
+    display.setCurrentPage(3);
 
     pages.clear();
     const std::vector<uint8_t> startup = {0, 0, 0, 0xff, 0xff, 0xff, 0x88, 0xff, 0xff, 0xff};
@@ -113,6 +125,9 @@ int main() {
     pages.clear();
     display.showPage(2);
     assert(display.isPageChangePending());
+    HardwareSerial::instance->outgoing.clear();
+    display.setStatusError(true);
+    assert(HardwareSerial::instance->outgoing.empty());
     append(startup);
     append(page(1));
     display.update(millis());

@@ -137,7 +137,9 @@ enum CycleState {
 #define AUTO_SPINDLE_SPEED      180     // Hitrost vretena v avtomatskem načinu (DEPRECATED - use speedZacetni/Sredina/Koncni)
 #define STARTUP_DELAY_MS        2000    // Zakasnitev za vklop motorja kamna (2 sekunde)
 #define KNIFE_MOUNT_TOLERANCE   1.0     // Toleranca za preverjanje montaže noža (stopinje)
-#define MOVE_TO_START_TOLERANCE 0.4     // Toleranca za doseg začetnega kota (stopinje)
+#define MOVE_TO_START_TOLERANCE 0.2     // Toleranca za doseg začetnega kota (stopinje)
+#define SPINDLE_PULSE_TIMEOUT_MS 1000   // Brez impulza S45 toliko časa = motor vretena stoji
+#define SPINDLE_BACKLASH_ANGLE  1.5     // Zračnost mehanike ob obratu smeri (stopinje)
 #define SPINDLE_MOVE_TIMEOUT    40000   // Varnostni timeout za gibanje vretena (40 sekund)
 
 // ===== POWER MONITORING =====

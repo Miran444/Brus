@@ -21,11 +21,21 @@ Pred uporabo stroja preverite štetje z znanim številom impulzov.
 
 ## Referenčni hod
 
-Referenčni hod uporablja najnižjo nastavljivo hitrost (50 %). Začetni spust
-do S43, dvig do S46 in povratek do varnega zgornjega kota so omejeni na
-20 sekund vsak; po prekoračitvi program ustavi vreteno in izpiše napako.
-Odziv je odvisen od izvajanja programske zanke, zato ta omejitev ne
-nadomešča neodvisnih varnostnih zaščit.
+Referenčni hod se izvede dvakrat, pri 50 % in pri 100 % hitrosti. Posamezni
+pomiki so časovno omejeni s `SPINDLE_MOVE_TIMEOUT`; po prekoračitvi program
+ustavi vreteno in izpiše napako. Odziv je odvisen od izvajanja programske
+zanke, zato ta omejitev ne nadomešča neodvisnih varnostnih zaščit.
+
+Izmerjena časa in ocena se shranijo v NVS. Avtomatski cikel se ne zažene,
+če ti časi niso veljavni; razlog je izpisan na strani pgModeAUTO.
+
+Ob zagonu cikla se iz teh časov z linearno interpolacijo izračuna čas za
+celoten razpon, nato pa sorazmerno kotu pomika (povečanemu za dvakratno
+`SPINDLE_BACKLASH_ANGLE`) in z dodatkom 3 s omejitev za spust in dvig
+(najpočasnejša nastavljena hitrost) ter za pomik v začetni kot (58 %).
+
+Med pomiki v avtomatskem ciklu se cikel ustavi z napako tudi, če
+`SPINDLE_PULSE_TIMEOUT_MS` (1 s) ni novega impulza S45.
 
 ## Mirovanje zaslona
 

@@ -23,6 +23,7 @@ private:
     uint8_t completedCycles;        // Število že izvedenih ciklov
     bool continuousMode;            // Ali je aktiven neprekinjeni način
     bool upEntryPending;
+    bool errorEntryPending;
     
     // Koti
     float angleStart;               // Začetni kot (višji)
@@ -43,12 +44,14 @@ private:
     // Merjenje obratov
     unsigned long targetRevolutions;    // Število obratov za vrnitev (spust)
     unsigned long startRevolutions;     // Začetno stanje števca ob začetku faze
-    float revPerAngle;                  // Referenčno število obratov na stopinjo
-    float lastCheckedAngle;             // Zadnji kot pri katerem smo preverili obrate
-    unsigned long lastCheckedRevs;      // Obrati pri zadnjem preverjanju
+    unsigned long lastPulseCount;       // Števec S45 ob zadnji spremembi
+    unsigned long lastPulseTime;        // Čas zadnje spremembe števca S45
+    bool motorStalled();
     
     // Časovniki
     unsigned long stateStartTime;       // Čas začetka trenutnega stanja
+    unsigned long moveTimeoutMs;        // Omejitev za spust in dvig
+    unsigned long positionTimeoutMs;    // Omejitev za pomik v začetni kot
     unsigned long lastTiltCheckTime;    // Za debounce naklona
     bool tiltReached;                   // Ali smo že dosegli < 10°
     
@@ -76,8 +79,10 @@ public:
     // Kontrola cikla
     void start(uint8_t cycles, float angleStart, float angleStop,
                float calibratedMin, float calibratedMax, bool isCalibrated,
-               uint8_t speedZ, uint8_t speedS, uint8_t speedK, float revPerAngle,
-               float angleOffset = 0.0);
+               uint8_t speedZ, uint8_t speedS, uint8_t speedK,
+               float angleOffset = 0.0,
+               unsigned long moveTimeoutMs = SPINDLE_MOVE_TIMEOUT,
+               unsigned long positionTimeoutMs = 30000);
     void stop();                    // Ustavi cikel
     void reset();                   // Reset state machine
     

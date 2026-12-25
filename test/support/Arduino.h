@@ -64,7 +64,7 @@ public:
     void print(const String& value) { text += value.c_str(); }
     template <typename T> void print(const T&) {}
     template <typename T> void print(const T&, int) {}
-    template <typename T> void println(const T&) {}
+    template <typename T> void println(const T& value) { print(value); println(); }
     template <typename T> void println(const T&, int) {}
     void println() { text += '\n'; }
 };

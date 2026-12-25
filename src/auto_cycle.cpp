@@ -11,6 +11,7 @@ AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionD
     completedCycles = 0;
     continuousMode = false;
     upEntryPending = false;
+    errorEntryPending = false;
     targetRevolutions = 0;
     startRevolutions = 0;
     errorOccurred = false;
@@ -23,15 +24,15 @@ AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionD
     speedZacetni = 90;
     speedSredina = 75;
     speedKoncni = 85;
-    revPerAngle = 0.0;
-    lastCheckedAngle = 0.0;
-    lastCheckedRevs = 0;
+    lastPulseCount = 0;
+    lastPulseTime = 0;
 }
 
 void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
                      float calibratedMin, float calibratedMax, bool isCalibrated,
-                     uint8_t speedZ, uint8_t speedS, uint8_t speedK, float revPerAngle,
-                     float angleOffset) {
+                     uint8_t speedZ, uint8_t speedS, uint8_t speedK,
+                     float angleOffset, unsigned long moveTimeoutMs,
+                     unsigned long positionTimeoutMs) {
     // Validacija: preveri ali so koti znotraj kalibriranih limitov
     if (isCalibrated && angleStart > 0.0 && angleStop > 0.0) {
         if (angleStart > calibratedMax) {
@@ -65,10 +66,11 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
     this->calibratedMin = calibratedMin;
     this->calibratedMax = calibratedMax;
     this->angleOffset = angleOffset;
+    this->moveTimeoutMs = moveTimeoutMs;
+    this->positionTimeoutMs = positionTimeoutMs;
     this->speedZacetni = speedZ;
     this->speedSredina = speedS;
     this->speedKoncni = speedK;
-    this->revPerAngle = revPerAngle;
     targetCycles = cycles;
     completedCycles = 0;
     continuousMode = (cycles == 0);
@@ -110,6 +112,9 @@ void AutoCycle::enterState(CycleState newState) {
     state = newState;
     stateStartTime = millis();
     upEntryPending = (newState == CYCLE_UP);
+    errorEntryPending = (newState == CYCLE_ERROR);
+    lastPulseCount = inputs->getRevolutions();
+    lastPulseTime = stateStartTime;
     
     Serial.print(">>> STATE: ");
     switch(state) {
@@ -122,6 +127,16 @@ void AutoCycle::enterState(CycleState newState) {
         case CYCLE_COMPLETE:        Serial.println("COMPLETE"); break;
         case CYCLE_ERROR:           Serial.println("ERROR"); break;
     }
+}
+
+bool AutoCycle::motorStalled() {
+    unsigned long revs = inputs->getRevolutions();
+    if (revs != lastPulseCount) {
+        lastPulseCount = revs;
+        lastPulseTime = millis();
+        return false;
+    }
+    return millis() - lastPulseTime > SPINDLE_PULSE_TIMEOUT_MS;
 }
 
 void AutoCycle::update() {
@@ -235,8 +250,16 @@ void AutoCycle::processStateMoveToStart() {
         Serial.println("°");        display->setStatus("Pripravljam motorje...");        enterState(CYCLE_STARTING);
     }
     
-    // Varnostni timeout (30 sekund)
-    if (millis() - stateStartTime > 30000) {
+    if (motorStalled()) {
+        outputs->stopSpindle();
+        errorMessage = "NAPAKA: Motor se ne vrti!";
+        errorOccurred = true;
+        enterState(CYCLE_ERROR);
+        return;
+    }
+    
+    // Varnostni timeout iz referenčnega hoda
+    if (millis() - stateStartTime > positionTimeoutMs) {
         outputs->stopSpindle();
         errorMessage = "Timeout: premik v start";
         errorOccurred = true;
@@ -291,8 +314,6 @@ void AutoCycle::processStateDown() {
     if (millis() - stateStartTime < 50) {
         if (firstEntry) {
             startRevolutions = currentRevs;
-            lastCheckedAngle = currentAngle;
-            lastCheckedRevs = currentRevs;
             
             Serial.print("Začetek spusta - trenutni kot: ");
             Serial.println(currentAngle);
@@ -388,39 +409,6 @@ void AutoCycle::processStateDown() {
         return;
     }
     
-    // Preverjanje obratov na stopinjo (vsako stopinjo)
-    if (revPerAngle > 0.0 && (lastCheckedAngle - currentAngle) >= 1.0) {
-        unsigned long revsSinceLastCheck = currentRevs - lastCheckedRevs;
-        float angleDiff = lastCheckedAngle - currentAngle;
-        float actualRevPerAngle = (float)revsSinceLastCheck / angleDiff;
-        
-        // Dovoljeno odstopanje ±30%
-        float minExpected = revPerAngle * 0.7;
-        float maxExpected = revPerAngle * 1.3;
-        
-        if (actualRevPerAngle < minExpected) {
-            Serial.print("OPOZORILO: Prehiter spust! ");
-            Serial.print(actualRevPerAngle, 1);
-            Serial.print(" obr/° (pričakovano: ");
-            Serial.print(revPerAngle, 1);
-            Serial.println(" obr/°)");
-            
-            char msg[50];
-            sprintf(msg, "OPOZORILO: Prehiter spust!");
-            display->setStatus(msg);
-        } else if (actualRevPerAngle > maxExpected) {
-            Serial.print("OPOZORILO: Počasen spust! ");
-            Serial.print(actualRevPerAngle, 1);
-            Serial.print(" obr/° (pričakovano: ");
-            Serial.print(revPerAngle, 1);
-            Serial.println(" obr/°)");
-        }
-        
-        // Posodobi zadnje preverjanje
-        lastCheckedAngle = currentAngle;
-        lastCheckedRevs = currentRevs;
-    }
-    
     // Varnost - preveri minimalni kot
     if (currentAngle < calibratedMin) {
         errorOccurred = true;
@@ -430,8 +418,16 @@ void AutoCycle::processStateDown() {
         return;
     }
     
-    // Varnost - timeout (20 sekund)
-    if (millis() - stateStartTime > SPINDLE_MOVE_TIMEOUT) {
+    if (motorStalled()) {
+        errorOccurred = true;
+        errorMessage = "NAPAKA: Motor se ne vrti!";
+        outputs->stopSpindle();
+        enterState(CYCLE_ERROR);
+        return;
+    }
+    
+    // Varnost - timeout iz referenčnega hoda
+    if (millis() - stateStartTime > moveTimeoutMs) {
         errorOccurred = true;
         errorMessage = "TIMEOUT: Vreteno ni dosegelo cilja!";
         outputs->stopSpindle();
@@ -457,8 +453,6 @@ void AutoCycle::processStateUp() {
     if (upEntryPending) {
         upEntryPending = false;
         startRevolutions = currentRevs;
-        lastCheckedAngle = currentAngle;
-        lastCheckedRevs = currentRevs;
         
         Serial.print("Začetek dviga - od: ");
         Serial.print(currentAngle);
@@ -568,39 +562,6 @@ void AutoCycle::processStateUp() {
         return;
     }
     
-    // Preverjanje obratov na stopinjo (vsako stopinjo)
-    if (revPerAngle > 0.0 && (currentAngle - lastCheckedAngle) >= 1.0) {
-        unsigned long revsSinceLastCheck = currentRevs - lastCheckedRevs;
-        float angleDiff = currentAngle - lastCheckedAngle;
-        float actualRevPerAngle = (float)revsSinceLastCheck / angleDiff;
-        
-        // Dovoljeno odstopanje ±30%
-        float minExpected = revPerAngle * 0.7;
-        float maxExpected = revPerAngle * 1.3;
-        
-        if (actualRevPerAngle < minExpected) {
-            Serial.print("OPOZORILO: Prehiter dvig! ");
-            Serial.print(actualRevPerAngle, 1);
-            Serial.print(" obr/° (pričakovano: ");
-            Serial.print(revPerAngle, 1);
-            Serial.println(" obr/°)");
-            
-            char msg[50];
-            sprintf(msg, "OPOZORILO: Prehiter dvig!");
-            display->setStatus(msg);
-        } else if (actualRevPerAngle > maxExpected) {
-            Serial.print("OPOZORILO: Počasen dvig! ");
-            Serial.print(actualRevPerAngle, 1);
-            Serial.print(" obr/° (pričakovano: ");
-            Serial.print(revPerAngle, 1);
-            Serial.println(" obr/°)");
-        }
-        
-        // Posodobi zadnje preverjanje
-        lastCheckedAngle = currentAngle;
-        lastCheckedRevs = currentRevs;
-    }
-    
     // Varnost - preveri maksimalni kot
     if (currentAngle > calibratedMax) {
         errorOccurred = true;
@@ -610,8 +571,16 @@ void AutoCycle::processStateUp() {
         return;
     }
     
-    // Varnost - timeout (20 sekund)
-    if (millis() - stateStartTime > SPINDLE_MOVE_TIMEOUT) {
+    if (motorStalled()) {
+        errorOccurred = true;
+        errorMessage = "NAPAKA: Motor se ne vrti!";
+        outputs->stopSpindle();
+        enterState(CYCLE_ERROR);
+        return;
+    }
+    
+    // Varnost - timeout iz referenčnega hoda
+    if (millis() - stateStartTime > moveTimeoutMs) {
         errorOccurred = true;
         errorMessage = "TIMEOUT: Vreteno ni doseglo cilja!";
         outputs->stopSpindle();
@@ -643,8 +612,8 @@ void AutoCycle::processStateComplete() {
 // ===== STATE: ERROR =====
 void AutoCycle::processStateError() {
     // Napaka - emergency stop
-    // Izvede se samo enkrat ob prvem vstopu v ERROR stanje
-    if (millis() - stateStartTime < 50) {
+    if (errorEntryPending) {
+        errorEntryPending = false;
         outputs->emergencyStop();
         
         Serial.println("!!! NAPAKA V CIKLU !!!");
@@ -681,6 +650,7 @@ void AutoCycle::reset() {
     completedCycles = 0;
     continuousMode = false;
     upEntryPending = false;
+    errorEntryPending = false;
     targetRevolutions = 0;
     startRevolutions = 0;
     errorOccurred = false;

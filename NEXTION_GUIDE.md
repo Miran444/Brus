@@ -674,7 +674,7 @@ Ustvarite v **Tools → Variables** (na page0):
 - **Končni stikali S43 in S46**: Omogočata zanesljivo detekcijo mejnih leg
 - **Toleranca 0.5°**: Zagotavlja, da se vreteno nikoli ne premakne preveč proti stikalom
 - **Merjenje obratov**: Šteje samo pot od minAngle do maxAngle (za natančen revPerAngle)
-- **Uporaba v AUTO načinu**: revPerAngle in čas se uporabita za spremljanje poteka in detekcijo napak
+- **Uporaba v AUTO načinu**: čas se uporabi za časovne omejitve pomikov; ustavljen motor se zazna po impulzih S45
 
 ---
 

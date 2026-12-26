@@ -10,6 +10,8 @@
 // Forward declaration
 class NextionDisplay;
 
+void setNumberWithLength(const char* objName, int32_t value);
+
 class AutoCycle {
 private:
     BrusInputs* inputs;

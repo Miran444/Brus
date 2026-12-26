@@ -30,6 +30,7 @@ void NextionDisplay::setStatus(const char* status) { displayStatus = status; }
 void NextionDisplay::setStatusError(bool error) { statusError = error; }
 void NextionDisplay::setNumber(const char*, int32_t) {}
 void NextionDisplay::setText(const char*, const char*) { ++resetButtonUpdates; }
+void setNumberWithLength(const char*, int32_t) {}
 
 static size_t countMessages(const std::string& message) {
     size_t count = 0;

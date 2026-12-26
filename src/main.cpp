@@ -303,7 +303,6 @@ void processSavedAngles();
 void updateAutoModeReadiness();
 void setXFloatValue(const char* objName, float value);
 void resetXFloatCache();  // Resetira cache ob spremembi strani
-void setNumberWithLength(const char* objName, int32_t value);  // Number z avtomatskim lenth atributom
 
 // ===== NEXTION CALLBACK FUNKCIJE =====
 void onNextionTouch(uint8_t pageId, uint8_t componentId, bool isPress) {
@@ -1962,34 +1961,8 @@ void loop() {
       } else {
         display.setCycles(0, cycles);
       }
-      
-      // OPOMBA: tAngle objekt ne obstaja več na nobeni strani
-      // setAngle() funkcija zakomentirana
-      // if (USE_AS5600_FOR_TILT && inputs.getAngleEncoder()->isSensorPresent()) {
-      //   display.setAngle(inputs.getSpindleAngle());
-      // }
     }
-    
-    // Nextion - število obratov
-    // display.setRevolutions(inputs.getRevolutions());
-    
-    // Nextion - status motorjev
-    // display.setMotorStatus(
-    //   outputs.isGrindingMotorOn(),
-    //   outputs.isWaterPumpOn(),
-    //   outputs.isKnifePusherOn()
-    // );
-    
-    // Nextion - status vretena (tPomik) se posodablja zgoraj v page2/page3 sekciji
-    
-    // Nextion - alarmi
-    // if (inputs.isTempAlarm()) {
-    //   display.setAlarm("TEMPERATURA ALARM!");
-    // } else if (autoCycle.hasError()) {
-    //   display.setAlarm(autoCycle.getErrorMessage().c_str());
-    // } else {
-    //   display.clearAlarm();
-    // }
+
   }
   
   delay(10); // Kratka zakasnitev za stabilnost
@@ -2018,8 +1991,10 @@ void loadAnglesFromPreferences() {
   speedRocno = preferences.getUChar("speedRocno", 80);
   
   // Naloži referenčne obrate na stopinjo
-  uint32_t revPerAngleScaled = preferences.getUInt("revPerAngle", 0);
-  revPerAngle = (float)revPerAngleScaled / 10.0;  // Shranjeno kot × 10
+  // uint32_t revPerAngleScaled = preferences.getUInt("revPerAngle", 0);
+  // revPerAngle = (float)revPerAngleScaled / 10.0;  // Shranjeno kot × 10
+
+  revPerAngle = preferences.getFloat("revPerAngleF", 0.0);
 
   elapsedTime50 = preferences.getFloat("time50", 0.0);
   elapsedTime100 = preferences.getFloat("time100", 0.0);
@@ -2406,55 +2381,6 @@ void updateMagnetCalibrationDisplay(bool forceUpdate) {
   else if (displayAngle >= 360.0) displayAngle -= 360.0;
   setXFloatValue("xAngle", displayAngle);
   
-  // Posodobi status magneta samo če se je status spremenil
-  // if (status != lastStatus) {
-  //   // POMEMBNO: Preveri bite po prioriteti (MH in ML sta prisotni samo ko je MD=1)
-  //   const char* magStatus = "NEZNAN";
-  //   if (status & 0x20) {
-  //     // Bit 5 (MD) - magnet detected
-  //     magStatus = "OPTIMAL";
-  //     display.setText("tMagStatus", magStatus);
-  //     display.sendRawCommand("tMagStatus.pco=31");   // Modra
-  //     if (status & 0x08) {
-  //       // Bit 3 (MH) - magnet too strong
-  //       magStatus = "PREMOCEN";
-  //       display.setText("tMagStatus", magStatus);
-  //       display.sendRawCommand("tMagStatus.pco=63488");  // Rdeča
-  //     } else if (status & 0x10) {
-  //       // Bit 4 (ML) - magnet too weak
-  //       magStatus = "PRESIBEK";
-  //       display.setText("tMagStatus", magStatus);
-  //       display.sendRawCommand("tMagStatus.pco=63488");  // Rdeča
-  //     }      
-  //   } else {
-  //     magStatus = "NI ZAZNAN";
-  //     display.setText("tMagStatus", magStatus);
-  //     display.sendRawCommand("tMagStatus.pco=63488");  // Rdeča
-  //   }
-
-    // if (status & 0x08) {
-    //   // Bit 3 (MH) - magnet too strong
-    //   magStatus = "PREMOCEN";
-    //   display.setText("tMagStatus", magStatus);
-    //   display.sendRawCommand("tMagStatus.pco=63488");  // Rdeča
-    // } else if (status & 0x10) {
-    //   // Bit 4 (ML) - magnet too weak
-    //   magStatus = "PRESIBEK";
-    //   display.setText("tMagStatus", magStatus);
-    //   display.sendRawCommand("tMagStatus.pco=63488");  // Rdeča
-    // } else if (status & 0x20) {
-    //   // Bit 5 (MD) - magnet detected
-    //   magStatus = "OPTIMAL";
-    //   display.setText("tMagStatus", magStatus);
-    //   display.sendRawCommand("tMagStatus.pco=31");   // Modra
-    // } else {
-    //   magStatus = "NI ZAZNAN";
-    //   display.setText("tMagStatus", magStatus);
-    //   display.sendRawCommand("tMagStatus.pco=63488");  // Rdeča
-    // }
-    
-  //   lastStatus = status;
-  // }
 }
 
 void processSavedAngles() {
@@ -2640,37 +2566,6 @@ void startReferenceRun() {
   // Prvi hod pri 50 %
   startReferencePass(50);
 }
-
-// void startReferenceRun() {
-//   Serial.println("========================================");
-//   Serial.println("REFERENČNI HOD - START");
-//   Serial.println("========================================");
-  
-//   // Reset spremenljivk
-//   referenceRunCompleted = false;
-//   measuredMinAngle = 0.0;
-//   measuredMaxAngle = 0.0;
-//   startMeasurementAngle = 0.0;
-//   refRevolutions = 0;
-//   lastRevCount = inputs.getRevolutions();
-//   refStartTime = 0;  // Začnemo meriti šele ko S43 postane neaktiven
-//   refEndTime = 0;
-  
-//   // Faza 1: Iskanje najnižje točke
-//   refState = REF_FIND_MIN_DOWN;
-//   Serial.println("Faza 1: Iskanje najnižje točke - vreteno gre navzdol do S43 aktiven...");
-  
-//   // Začni premik navzdol z najmanjšo nastavljivo hitrostjo
-//   uint8_t pwmSpeed = speedToPWM(REFERENCE_SPEED_PERCENT);
-//   refMotionStartTime = millis();
-//   outputs.moveSpindleDown(pwmSpeed);
-  
-//   // Posodobi display page5 (pgRef)
-//   setNumberWithLength("nObrati", 0);
-//   setNumberWithLength("nCicleTime", 0);
-//   display.setNumber("xRevPerAngle", 0);
-//   setReferenceStatus("FAZA 1A: Iskanje najnizje tocke\rVreteno gre navzdol do S43...");
-// }
 
 void updateReferenceRun() {
   if ((refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
@@ -2917,7 +2812,8 @@ void startReferencePass(uint8_t speedPercent) {
   setNumberWithLength("nObrati", 0);
   setNumberWithLength("nCicleTime", 0);
   setNumberWithLength("nSpeed", speedPercent);
-  display.setNumber("xRevPerAngle", 0);
+  // display.setNumber("xRevPerAngle", 0);
+  setXFloatValue("xRevPerAngle", 0.0);
 
   setReferenceStatus(
     speedPercent == 50
@@ -2991,7 +2887,7 @@ void finishReferenceRun() {
     // Izracun statistike
     float angleRange = measuredMaxAngle - measuredMinAngle;
 
-    float revPerAngle =
+    revPerAngle =
         (refRevolutions > 0 && angleRange > 0.0)
         ? (float)refRevolutions / angleRange
         : 0.0;
@@ -3051,10 +2947,12 @@ void finishReferenceRun() {
     preferences.putFloat("minAngle", measuredMinAngle);
     preferences.putFloat("maxAngle", measuredMaxAngle);
 
-    preferences.putUInt(
-      "revPerAngle",
-      (uint32_t)(revPerAngle * 10)
-    );
+    // preferences.putUInt(
+    //   "revPerAngle",
+    //   (uint32_t)(revPerAngle * 10)
+    // );
+
+    preferences.putFloat("revPerAngleF", revPerAngle);
 
     preferences.putUInt(
       "cycleTime",
@@ -3088,75 +2986,6 @@ void finishReferenceRun() {
     referencePass = 0;
   }
 }
-
-// void finishReferenceRun() {
-//   refState = REF_IDLE;
-//   // Vrnemo stanje gumba bRefStart na možnost ponovnega starta referenčnega hoda
-//   display.setButtonState("bRefStart", true);
-//   // Na gumb napišemo "START" za ponovni referenčni hod
-//   display.setText("bRefStart", "START");
-
-//   // Izračunaj statistiko
-//   float angleRange = refAngleAtS46 - measuredMinAngle;
-//   float revPerAngle = (refRevolutions > 0) ? (float)refRevolutions / angleRange : 0.0;
-//   float elapsedTime = (refEndTime - refStartTime) / 1000.0;  // v sekundah
-//   angleRange = measuredMaxAngle - measuredMinAngle;
-
-//   Serial.println("========================================");
-//   Serial.println("REFERENČNI HOD - ZAKLJUČEN");
-//   Serial.println("========================================");
-//   Serial.print("MIN kot: ");
-//   Serial.print(measuredMinAngle, 1);
-//   Serial.println("°");
-//   Serial.print("MAX kot: ");
-//   Serial.print(measuredMaxAngle, 1);
-//   Serial.println("°");
-//   Serial.print("Razpon: ");
-//   Serial.print(angleRange, 1);
-//   Serial.println("°");
-//   Serial.print("Število obratov: ");
-//   Serial.println(refRevolutions);
-//   Serial.print("Obrati/stopinjo: ");
-//   Serial.println(revPerAngle, 1);
-//   Serial.print("Čas: ");
-//   Serial.print(elapsedTime, 1);
-//   Serial.println(" s");
-//   Serial.println("========================================");
-  
-//   // Posodobi display na pgRef (page5):
-//   // nCicleTime - Number format (sekunde)
-//   setNumberWithLength("nCicleTime", (int32_t)elapsedTime);
-  
-//   // xRevPerAngle - Xfloat format z avtomatskim vvs0
-//   setXFloatValue("xRevPerAngle", revPerAngle);
-  
-//   // xMinAngle in xMaxAngle - Xfloat format
-//   setXFloatValue("xMinAngle", measuredMinAngle);
-//   setXFloatValue("xMaxAngle", measuredMaxAngle);
-  
-//   // Shrani v globalne spremenljivke na pgModeOFF (format × 10)
-//   display.setNumber("pgModeOFF.gMinAngle", (int32_t)(measuredMinAngle * 10));
-//   display.setNumber("pgModeOFF.gMaxAngle", (int32_t)(measuredMaxAngle * 10));
-  
-//   // Shrani v Preferences za trajno shranjevanje
-//   preferences.begin("brus", false);
-//   preferences.putFloat("minAngle", measuredMinAngle);
-//   preferences.putFloat("maxAngle", measuredMaxAngle);
-//   preferences.putUInt("revPerAngle", (uint32_t)(revPerAngle * 10));  // × 10 za decimalno mesto
-//   preferences.putUInt("cycleTime", (uint32_t)(elapsedTime * 10));  // × 10 za decimalno mesto
-//   preferences.end();
-  
-//   // Posodobi globalne spremenljivke v lokalnih spremenljivkah
-//   calibratedMinAngle = measuredMinAngle;
-//   calibratedMaxAngle = measuredMaxAngle;
-//   anglesCalibrated = true;
-  
-//   Serial.println("Podatki shranjeni v NVS");
-  
-//   // Končni status na displayu pgRef
-//   referenceRunCompleted = true;
-//   setReferenceStatus(REFERENCE_COMPLETED_STATUS);
-// }
 
 // ===== PAGE CHANGE HANDLER =====
 void handlePageChange(uint8_t newPage) {
@@ -3227,7 +3056,10 @@ void handlePageChange(uint8_t newPage) {
       // Najprej pošlji trenutni kot xAngle (ostala xFloat polja se naložijo iz globalnih spr.)
       float displayAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
       setXFloatValue("xAngle", displayAngle);
-      
+
+      // Posodobi prikaz hitrosti na zaslonu
+      setNumberWithLength("nSpeed", speedSredina);
+
       // Preveri pogoje in nastavi statusno sporočilo
       String statusMsg = "";
       
@@ -3397,6 +3229,11 @@ void handlePageChange(uint8_t newPage) {
       display.setProgress("hSredina", speedSredina);
       display.setProgress("hKoncni", speedKoncni);
       //display.setProgress("hRocno", speedRocno);
+
+      // Pošljemo tudi hitrosti v txt obliki v text boxe t5, t6, t7 (speedZacetni, speedSredina, speedKoncni)
+      display.setText("t5", String(speedZacetni).c_str());
+      display.setText("t6", String(speedSredina).c_str());
+      display.setText("t7", String(speedKoncni).c_str());
       break;
       
     case 7: { // pgAngle

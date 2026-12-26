@@ -337,7 +337,7 @@ void AutoCycle::processStateDown() {
             display->setStatus(msg);
             // Prikaži hitrost samo ob spremembi
             if (speedZacetni != lastSpeedPercent) {
-                display->setNumber("nSpeed", speedZacetni);
+                setNumberWithLength("nSpeed", speedZacetni);
                 lastSpeedPercent = speedZacetni;
             }
             lastDisplayUpdate = millis();
@@ -357,7 +357,7 @@ void AutoCycle::processStateDown() {
             display->setStatus(msg);
             // Prikaži hitrost samo ob spremembi
             if (speedSredina != lastSpeedPercent) {
-                display->setNumber("nSpeed", speedSredina);
+                setNumberWithLength("nSpeed", speedSredina);
                 lastSpeedPercent = speedSredina;
             }
             lastDisplayUpdate = millis();
@@ -377,7 +377,7 @@ void AutoCycle::processStateDown() {
             display->setStatus(msg);
             // Prikaži hitrost samo ob spremembi
             if (speedKoncni != lastSpeedPercent) {
-                display->setNumber("nSpeed", speedKoncni);
+                setNumberWithLength("nSpeed", speedKoncni);
                 lastSpeedPercent = speedKoncni;
             }
             lastDisplayUpdate = millis();
@@ -474,7 +474,7 @@ void AutoCycle::processStateUp() {
             display->setStatus(msg);
             // Prikaži hitrost samo ob spremembi
             if (speedKoncni != lastSpeedPercent) {
-                display->setNumber("nSpeed", speedKoncni);
+                setNumberWithLength("nSpeed", speedKoncni);
                 lastSpeedPercent = speedKoncni;
             }
             lastDisplayUpdate = millis();
@@ -494,7 +494,7 @@ void AutoCycle::processStateUp() {
             display->setStatus(msg);
             // Prikaži hitrost samo ob spremembi
             if (speedSredina != lastSpeedPercent) {
-                display->setNumber("nSpeed", speedSredina);
+                setNumberWithLength("nSpeed", speedSredina);
                 lastSpeedPercent = speedSredina;
             }
             lastDisplayUpdate = millis();
@@ -514,7 +514,7 @@ void AutoCycle::processStateUp() {
             display->setStatus(msg);
             // Prikaži hitrost samo ob spremembi
             if (speedZacetni != lastSpeedPercent) {
-                display->setNumber("nSpeed", speedZacetni);
+                setNumberWithLength("nSpeed", speedZacetni);
                 lastSpeedPercent = speedZacetni;
             }
             lastDisplayUpdate = millis();

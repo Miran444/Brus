@@ -102,6 +102,7 @@ enum S2Cycles {
 #define PWM_FREQUENCY       20000   // 20 kHz za gladko delovanje motorja
 #define PWM_RESOLUTION      8       // 8-bit (0-255)
 #define PWM_CHANNEL_SPINDLE 0       // LEDC kanal za vreteno
+#define SPINDLE_PWM_RAMP_MS 500UL  // Cas spremembe PWM od 0 do 255 v mS
 
 // ===== MOTOR NASTAVITVE =====
 #define SPINDLE_SPEED_MIN   0       // Minimalna hitrost (0-255)

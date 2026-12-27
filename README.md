@@ -19,6 +19,21 @@ v katerem stanju se senzor ustavi. Signal mora imeti en čist naraščajoči rob
 na impulz; motnje ali odboji kontaktov lahko povzročijo napačno štetje.
 Pred uporabo stroja preverite štetje z znanim številom impulzov.
 
+## Mehki prehod vretena
+
+PWM motorja vretena se spreminja s hitrostjo 0–100 % v eni sekundi;
+manjše spremembe trajajo sorazmerno manj. Pri spremembi smeri PWM najprej
+pade na nič, nato se spremeni smer in PWM ponovno narašča. Običajna
+ustavitev z gumbom cikla ali referenčnega hoda je postopna. Ob doseženem
+kotu, končnem stikalu, izpustu ročne tipke ali varnostni ustavitvi se PWM
+izklopi takoj. Končna stikala in kalibrirane meje so aktivne tudi med
+postopnim ustavljanjem; pri avtomatskem ciklu veljata tudi nastavljena kota.
+
+Prehod izvaja programska zanka, zato je odvisen od njenega časa izvajanja.
+Mehko ustavljanje pomeni nadaljnji premik in ni varnostna funkcija; pred
+uporabo preverite delovanje in zavorno pot na stroju. Motor brusnega kamna
+krmili kontaktor, ne PWM, zato ta prehod nanj ne vpliva.
+
 ## Referenčni hod
 
 Referenčni hod se izvede dvakrat, pri 50 % in pri 100 % hitrosti. Posamezni
@@ -36,6 +51,15 @@ celoten razpon, nato pa sorazmerno kotu pomika (povečanemu za dvakratno
 
 Med pomiki v avtomatskem ciklu se cikel ustavi z napako tudi, če
 `SPINDLE_PULSE_TIMEOUT_MS` (1 s) ni novega impulza S45.
+
+Med celotnim avtomatskim ciklom, vključno s pozicioniranjem, mora biti kot
+med `angleStop - 1°` in `angleStart + 1°` (meji sta dovoljeni). Ob
+prekoračitvi se izhodi izklopijo in prikaže napaka
+`Kot izven delovnega obmocja!`. Zato se cikel zunaj tega območja ne more
+začeti niti pozicionirati v začetni kot. Preverjanje uporablja zadnji
+odčitek senzorja, ki se osvežuje približno vsakih 300 ms; odziv je odvisen
+tudi od izvajanja programske zanke in ne nadomešča neodvisnih varnostnih
+zaščit.
 
 ## Mirovanje zaslona
 

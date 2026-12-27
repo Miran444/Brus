@@ -138,6 +138,7 @@ enum ReferenceState {
   REF_ERROR = 6
 };
 ReferenceState refState = REF_IDLE;
+bool referenceStopPending = false;
 // Referenčna hitrost kot odstotek maksimalne hitrosti
 //const uint8_t REFERENCE_SPEED_PERCENT = 100;
 // Hitrost referenčnega hoda (sedaj spremenljivka)
@@ -357,6 +358,10 @@ bool startAutoCycleFromRequest() {
   }
   if (autoCycle.isRunning()) {
     showAutoWarning("Cikel ze poteka!");
+    return false;
+  }
+  if (outputs.isSpindleMoving()) {
+    showAutoWarning("Pocakajte, da se vreteno ustavi!");
     return false;
   }
   if (!anglesCalibrated) {
@@ -908,15 +913,15 @@ void handleTouchPress(uint8_t componentId) {
           Serial.println("[bStart] STOP AVTOMATSKEGA CIKLA");
           Serial.println("========================================");
           
-          autoCycle.stop();
+          autoCycle.stop(true);
           autoModeActive = false;
           
           display.setText("bStart", "START");
-          display.setText("tStatus_pg3", "Cikel ustavljen");
+          display.setText("tStatus_pg3", "Ustavljanje cikla...");
           
           // Resetiraj cache da se omogočijo nadaljnja posodabljanja
           lastBStartText = "START";
-          lastStatusPg3 = "Cikel ustavljen";
+          lastStatusPg3 = "Ustavljanje cikla...";
           
           // Posodobi bStart omogočenost
           updateAutoModeReadiness();
@@ -946,19 +951,25 @@ void handleTouchPress(uint8_t componentId) {
           Serial.println("[bRefStart] STOP referenčnega hoda");
           
           // Ustavi motor
-          outputs.stopSpindle();
+          outputs.slowStopSpindle();
+          referenceStopPending = outputs.isSpindleSlowingToStop();
           refState = REF_IDLE;
           
           display.setText("bRefStart", "START");
-          setReferenceStatus("Referenčni hod ustavljen");
+          setReferenceStatus(referenceStopPending ? "Ustavljanje referencnega hoda..." :
+                                                    "Referencni hod ustavljen");
           
           // Preveri kot za ponovno omogočitev gumba
           float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
           bool angleInRange = (currentAngle >= 0.0 && currentAngle <= 30.0);
-          display.setButtonState("bRefStart", angleInRange);
+          display.setButtonState("bRefStart", angleInRange && !referenceStopPending);
           break;
         }
         
+        if (outputs.isSpindleMoving()) {
+          setReferenceStatus("Pocakajte, da se vreteno ustavi!");
+          break;
+        }
         // Sicer začni nov ref. hod - preveri kot
         float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
         if (currentAngle < 0.0 || currentAngle > 30.0) {
@@ -1060,8 +1071,8 @@ void handleTouchPress(uint8_t componentId) {
           Serial.print(tempAngleStop, 1);
           Serial.println("°");
           Serial.println("[bNastaviKote] Koti pripravljeni - pritisnite bSave za shranitev");
-          display.setText("bNastaviKote", "Potrdi");
-          display.setText("tStatus_pg7", "Pritisnite bSave za shranitev");
+          display.setText("bNastaviKote", "Cancel");
+          display.setText("tStatus_pg7", "Pritisnite gumb Save za shranitev ali Cancel za preklic!");
           display.setButtonState("bSave", true);
           updatePage7AngleDisplay();
         }
@@ -1376,8 +1387,32 @@ void loop() {
     }
   }
   
+  autoCycle.checkStopping();
+
+  // Tudi med mehkim ustavljanjem ostanejo koncna stikala in meje aktivne.
+  if (outputs.isSpindleSlowingToStop() ||
+      (!isReferenceRunActive() && inputs.getS1Mode() == MODE_MANUAL &&
+       outputs.getSpindleSpeed() > 0)) {
+    const SpindleDirection dir = outputs.getSpindleDirection();
+    const float angle = angleSensor.getCalibratedAngle(as5600AngleOffset);
+    if ((dir == SPINDLE_UP && (inputs.isSpindleAtTop() ||
+          (anglesCalibrated && angle >= calibratedMaxAngle))) ||
+        (dir == SPINDLE_DOWN && (inputs.isSpindleAtBottom() ||
+          (anglesCalibrated && angle <= calibratedMinAngle)))) {
+      outputs.stopSpindle();
+    }
+  }
+
   // Posodobi izhode (kontrola cilindra)
   outputs.update();
+  if (referenceStopPending && !outputs.isSpindleMoving()) {
+    referenceStopPending = false;
+    if (currentPage == 5) {
+      const float angle = angleSensor.getCalibratedAngle(as5600AngleOffset);
+      setReferenceStatus("Referencni hod ustavljen");
+      display.setButtonState("bRefStart", angle >= 0.0 && angle <= 30.0);
+    }
+  }
   
   // TEST: Posodobi AS5600 senzor vsakih 300ms
   static unsigned long lastSensorUpdate = 0;
@@ -1691,7 +1726,7 @@ void loop() {
   }
   
   // ===== PAGE 7 - NASTAVITEV KOTOV (deluje ne glede na način) =====
-  if (currentPage == 5 && isReferenceRunActive()) {
+  if (currentPage == 5 && (isReferenceRunActive() || outputs.isSpindleSlowingToStop())) {
     // Premik upravlja referenčni hod, ne ročne komande.
   }
   else if (currentPage == 7 && (angleSettingMode == ANGLE_SET_START || angleSettingMode == ANGLE_SET_STOP)) {
@@ -1733,17 +1768,13 @@ void loop() {
     // Kontrola motorja vretena
     if (wantMoveDown && !wantMoveUp) {
       // Premik dol
-      if (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_DOWN) {
-        uint8_t pwmSpeed = speedToPWM(speedRocno);
-        outputs.moveSpindleDown(pwmSpeed);
-      }
+      uint8_t pwmSpeed = speedToPWM(speedRocno);
+      outputs.moveSpindleDown(pwmSpeed);
     } 
     else if (wantMoveUp && !wantMoveDown) {
       // Premik gor
-      if (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_UP) {
-        uint8_t pwmSpeed = speedToPWM(speedRocno);
-        outputs.moveSpindleUp(pwmSpeed);
-      }
+      uint8_t pwmSpeed = speedToPWM(speedRocno);
+      outputs.moveSpindleUp(pwmSpeed);
     } 
     else {
       // Nobena tipka ni pritisnjena - ustavi vreteno
@@ -1803,17 +1834,13 @@ void loop() {
     
     if (wantMoveDown && !wantMoveUp) {
       // Premik dol (prioriteta ima DOL, če sta obe pritisnjena)
-      if (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_DOWN) {
-        uint8_t pwmSpeed = speedToPWM(speedRocno);
-        outputs.moveSpindleDown(pwmSpeed);
-      }
+      uint8_t pwmSpeed = speedToPWM(speedRocno);
+      outputs.moveSpindleDown(pwmSpeed);
     } 
     else if (wantMoveUp && !wantMoveDown) {
       // Premik gor
-      if (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_UP) {
-        uint8_t pwmSpeed = speedToPWM(speedRocno);
-        outputs.moveSpindleUp(pwmSpeed);
-      }
+      uint8_t pwmSpeed = speedToPWM(speedRocno);
+      outputs.moveSpindleUp(pwmSpeed);
     } 
     else {
       // Nobena kontrola ni aktivna - ustavi vreteno
@@ -2500,6 +2527,10 @@ void updateAutoModeReadiness() {
   if (inputs.getS1Mode() != MODE_AUTO) {
     ready = false;
     status = "Preklopite stikalo S1 na AUTO!";
+  }
+  else if (outputs.isSpindleMoving()) {
+    ready = false;
+    status = "Pocakajte, da se vreteno ustavi!";
   }
   // Preveri kalibracijo (referenčni hod)
   else if (!anglesCalibrated) {

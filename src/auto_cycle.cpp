@@ -12,6 +12,7 @@ AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionD
     continuousMode = false;
     upEntryPending = false;
     errorEntryPending = false;
+    softStopPending = false;
     targetRevolutions = 0;
     startRevolutions = 0;
     errorOccurred = false;
@@ -33,6 +34,7 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
                      uint8_t speedZ, uint8_t speedS, uint8_t speedK,
                      float angleOffset, unsigned long moveTimeoutMs,
                      unsigned long positionTimeoutMs) {
+    softStopPending = false;
     // Validacija: preveri ali so koti znotraj kalibriranih limitov
     if (isCalibrated && angleStart > 0.0 && angleStop > 0.0) {
         if (angleStart > calibratedMax) {
@@ -136,10 +138,40 @@ bool AutoCycle::motorStalled() {
         lastPulseTime = millis();
         return false;
     }
+    // Med zagonom z majhnim PWM impulz S45 lahko se ni prisoten.
+    if (millis() - stateStartTime < SPINDLE_PWM_RAMP_MS) {
+        lastPulseTime = millis();
+        return false;
+    }
     return millis() - lastPulseTime > SPINDLE_PULSE_TIMEOUT_MS;
 }
 
+void AutoCycle::checkStopping() {
+    if (softStopPending && outputs->isSpindleSlowingToStop()) {
+        float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
+        if ((outputs->getSpindleDirection() == SPINDLE_UP && currentAngle >= angleStart) ||
+            (outputs->getSpindleDirection() == SPINDLE_DOWN && currentAngle <= angleStop)) {
+            outputs->stopSpindle();
+        }
+    } else {
+        softStopPending = false;
+    }
+}
+
 void AutoCycle::update() {
+    checkStopping();
+    if (state != CYCLE_IDLE && state != CYCLE_ERROR) {
+        float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
+        if (currentAngle < angleStop - 1.0f || currentAngle > angleStart + 1.0f) {
+            errorMessage = "Kot izven delovnega obmocja!";
+            errorOccurred = true;
+            outputs->emergencyStop();
+            enterState(CYCLE_ERROR);
+            processStateError(true);
+            return;
+        }
+    }
+
     // State machine
     switch(state) {
         case CYCLE_IDLE:
@@ -610,11 +642,13 @@ void AutoCycle::processStateComplete() {
 }
 
 // ===== STATE: ERROR =====
-void AutoCycle::processStateError() {
+void AutoCycle::processStateError(bool outputsAlreadyStopped) {
     // Napaka - emergency stop
     if (errorEntryPending) {
         errorEntryPending = false;
-        outputs->emergencyStop();
+        if (!outputsAlreadyStopped) {
+            outputs->emergencyStop();
+        }
         
         Serial.println("!!! NAPAKA V CIKLU !!!");
         Serial.println(errorMessage);
@@ -634,10 +668,16 @@ void AutoCycle::processStateError() {
 // Stara verzija start(uint8_t) je odstranjena - nova verzija je na začetku datoteke (linija 16)
 // startContinuous() je odstranjen - uporabi start(0, ...) za neprekinjeni cikel
 
-void AutoCycle::stop() {
+void AutoCycle::stop(bool slowly) {
     Serial.println("Ustavitev avtomatskega cikla");
     
-    outputs->stopSpindle();
+    if (slowly) {
+        outputs->slowStopSpindle();
+        softStopPending = outputs->isSpindleSlowingToStop();
+    } else {
+        outputs->stopSpindle();
+        softStopPending = false;
+    }
     outputs->setGrindingMotor(false);
     outputs->setWaterPump(false);
     outputs->setKnifePusher(false);
@@ -655,6 +695,7 @@ void AutoCycle::reset() {
     continuousMode = false;
     upEntryPending = false;
     errorEntryPending = false;
+    softStopPending = false;
     targetRevolutions = 0;
     startRevolutions = 0;
     errorOccurred = false;

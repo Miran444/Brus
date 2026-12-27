@@ -26,6 +26,7 @@ private:
     bool continuousMode;            // Ali je aktiven neprekinjeni način
     bool upEntryPending;
     bool errorEntryPending;
+    bool softStopPending;
     
     // Koti
     float angleStart;               // Začetni kot (višji)
@@ -70,13 +71,14 @@ private:
     void processStateDown();
     void processStateUp();
     void processStateComplete();
-    void processStateError();
+    void processStateError(bool outputsAlreadyStopped = false);
     
 public:
     AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionDisplay* disp);
     
     void begin();
     void update();
+    void checkStopping();
     
     // Kontrola cikla
     void start(uint8_t cycles, float angleStart, float angleStop,
@@ -85,7 +87,7 @@ public:
                float angleOffset = 0.0,
                unsigned long moveTimeoutMs = SPINDLE_MOVE_TIMEOUT,
                unsigned long positionTimeoutMs = 30000);
-    void stop();                    // Ustavi cikel
+    void stop(bool slowly = false); // Ustavi cikel
     void reset();                   // Reset state machine
     
     // Status

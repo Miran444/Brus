@@ -6,7 +6,11 @@ BrusOutputs::BrusOutputs() {
     knifePusherOn = false;
     waterPumpOn = false;
     spindleSpeed = 0;
+    spindleTargetSpeed = 0;
+    spindleRampStartSpeed = 0;
+    spindleRampStartTime = 0;
     spindleDir = SPINDLE_DOWN;
+    spindleTargetDir = SPINDLE_DOWN;
     spindleMoving = false;
     spindleCommandMoving = false;
     lastSpindleSpeed = 255;  // Neveljavna vrednost da se prvi izpis zagotovo zgodi
@@ -51,7 +55,7 @@ void BrusOutputs::setupPWM() {
 }
 
 void BrusOutputs::updateSpeedControlSignal() {
-    if (!spindleCommandMoving || spindleSpeed == 0) {
+    if (spindleSpeed == 0) {
         digitalWrite(OUT_SPEED_CONTROL, LOW);
         speedControlPinState = false;
         speedControlActive = false;
@@ -120,24 +124,54 @@ void BrusOutputs::setWaterPump(bool state) {
 
 // ===== KONTROLA MOTORJA VRETENA =====
 void BrusOutputs::setSpindleSpeed(uint8_t speed) {
-    // Omeji na veljavne vrednosti
-    if (speed > SPINDLE_SPEED_MAX) {
-        speed = SPINDLE_SPEED_MAX;
+    if (speed != spindleTargetSpeed) {
+        spindleTargetSpeed = speed;
+        spindleRampStartSpeed = spindleSpeed;
+        spindleRampStartTime = millis();
     }
-    
-    spindleSpeed = speed;
-    ledcWrite(PWM_CHANNEL_SPINDLE, speed);
-    
-    spindleMoving = (speed > 0);
-    if (!spindleMoving) {
-        spindleCommandMoving = false;
-    }
+    spindleCommandMoving = speed > 0;
+    spindleMoving = spindleCommandMoving || spindleSpeed > 0;
     updateSpeedControlSignal();
 }
 
 void BrusOutputs::setSpindleDirection(SpindleDirection dir) {
-    spindleDir = dir;
-    digitalWrite(OUT_SPINDLE_DIR, dir == SPINDLE_UP ? HIGH : LOW);
+    if (dir != spindleTargetDir) {
+        spindleTargetDir = dir;
+        spindleRampStartSpeed = spindleSpeed;
+        spindleRampStartTime = millis();
+        if (spindleSpeed == 0) {
+            spindleDir = dir;
+            digitalWrite(OUT_SPINDLE_DIR, dir == SPINDLE_UP ? HIGH : LOW);
+        }
+    }
+}
+
+void BrusOutputs::updateSpindleSpeed() {
+    const uint32_t now = millis();
+    if (spindleSpeed == 0 && spindleDir != spindleTargetDir) {
+        spindleDir = spindleTargetDir;
+        digitalWrite(OUT_SPINDLE_DIR, spindleDir == SPINDLE_UP ? HIGH : LOW);
+        spindleRampStartSpeed = 0;
+        spindleRampStartTime = now;
+    }
+
+    const uint8_t target = spindleDir == spindleTargetDir ? spindleTargetSpeed : 0;
+    uint32_t elapsed = now - spindleRampStartTime;
+    if (elapsed > SPINDLE_PWM_RAMP_MS) elapsed = SPINDLE_PWM_RAMP_MS;
+    const uint32_t change = elapsed * SPINDLE_SPEED_MAX / SPINDLE_PWM_RAMP_MS;
+    uint8_t nextSpeed;
+    if (target > spindleRampStartSpeed) {
+        const uint32_t value = spindleRampStartSpeed + change;
+        nextSpeed = value < target ? value : target;
+    } else {
+        const int32_t value = static_cast<int32_t>(spindleRampStartSpeed) - static_cast<int32_t>(change);
+        nextSpeed = value > target ? value : target;
+    }
+    if (nextSpeed != spindleSpeed) {
+        spindleSpeed = nextSpeed;
+        ledcWrite(PWM_CHANNEL_SPINDLE, spindleSpeed);
+    }
+    spindleMoving = spindleCommandMoving || spindleSpeed > 0;
 }
 
 void BrusOutputs::moveSpindleUp(uint8_t speed) {
@@ -174,7 +208,14 @@ void BrusOutputs::moveSpindleDown(uint8_t speed) {
 
 void BrusOutputs::stopSpindle() {
     spindleCommandMoving = false;
-    setSpindleSpeed(0);
+    spindleTargetSpeed = 0;
+    spindleSpeed = 0;
+    spindleRampStartSpeed = 0;
+    spindleRampStartTime = millis();
+    spindleTargetDir = spindleDir;
+    spindleMoving = false;
+    ledcWrite(PWM_CHANNEL_SPINDLE, 0);
+    updateSpeedControlSignal();
     
     // Izpiši samo če se je hitrost spremenila (torej če je bilo vreteno v gibanju)
     if (lastSpindleSpeed != 0) {
@@ -183,6 +224,10 @@ void BrusOutputs::stopSpindle() {
 #endif
         lastSpindleSpeed = 0;
     }
+}
+
+void BrusOutputs::slowStopSpindle() {
+    setSpindleSpeed(0);
 }
 
 // ===== KONTROLA CILINDRA NOŽA =====
@@ -290,6 +335,7 @@ void BrusOutputs::stopKnifeCylinder() {
 }
 
 void BrusOutputs::update() {
+    updateSpindleSpeed();
     updateSpeedControlSignal();
 
     // Posodabljanje samo če je cilinder aktiven
@@ -394,7 +440,11 @@ void BrusOutputs::safeState() {
     knifePusherOn = false;
     waterPumpOn = false;
     spindleSpeed = 0;
+    spindleTargetSpeed = 0;
+    spindleRampStartSpeed = 0;
+    spindleRampStartTime = millis();
     spindleDir = SPINDLE_DOWN;
+    spindleTargetDir = SPINDLE_DOWN;
     spindleMoving = false;
     spindleCommandMoving = false;
     speedControlHalfPeriodUs = 0;

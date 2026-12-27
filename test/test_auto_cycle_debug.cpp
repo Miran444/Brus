@@ -12,19 +12,25 @@ static std::string displayStatus;
 static unsigned int emergencyStops = 0;
 static unsigned int resetButtonUpdates = 0;
 static bool statusError = false;
+static float lastAngleOffset = 0.0f;
 
 BrusInputs::BrusInputs() {}
 unsigned long BrusInputs::getRevolutions() { return testRevolutions; }
-BrusOutputs::BrusOutputs() : knifeCylinderError(false) {}
+BrusOutputs::BrusOutputs() : spindleSpeed(0), spindleDir(SPINDLE_DOWN),
+    spindleCommandMoving(false), knifeCylinderError(false) {}
 void BrusOutputs::setGrindingMotor(bool) {}
 void BrusOutputs::setKnifePusher(bool) {}
 void BrusOutputs::setWaterPump(bool) {}
-void BrusOutputs::moveSpindleUp(uint8_t) {}
-void BrusOutputs::moveSpindleDown(uint8_t) {}
-void BrusOutputs::stopSpindle() {}
+void BrusOutputs::moveSpindleUp(uint8_t speed) { spindleDir = SPINDLE_UP; spindleSpeed = speed; spindleCommandMoving = true; }
+void BrusOutputs::moveSpindleDown(uint8_t speed) { spindleDir = SPINDLE_DOWN; spindleSpeed = speed; spindleCommandMoving = true; }
+void BrusOutputs::stopSpindle() { spindleSpeed = 0; spindleCommandMoving = false; }
+void BrusOutputs::slowStopSpindle() { spindleCommandMoving = false; }
 void BrusOutputs::emergencyStop() { ++emergencyStops; }
 AS5600::AS5600() {}
-float AS5600::getCalibratedAngle(float) { return testAngle; }
+float AS5600::getCalibratedAngle(float offset) {
+    lastAngleOffset = offset;
+    return testAngle;
+}
 NextionDisplay::NextionDisplay() {}
 void NextionDisplay::setStatus(const char* status) { displayStatus = status; }
 void NextionDisplay::setStatusError(bool error) { statusError = error; }
@@ -154,4 +160,94 @@ int main() {
     ++testRevolutions;
     cycle.update();
     assert(cycle.getState() == CYCLE_ERROR);
+
+    auto startCycle = [&]() {
+        cycle.reset();
+        testAngle = 18.0f;
+        cycle.start(1, 18, 5, 0, 30, true, 90, 75, 85, 2.5f);
+    };
+    auto expectAngleError = [&]() {
+        unsigned int previousStops = emergencyStops;
+        cycle.update();
+        assert(cycle.getState() == CYCLE_ERROR);
+        assert(cycle.hasError());
+        assert(emergencyStops == previousStops + 1);
+        assert(statusError);
+        assert(displayStatus == "Kot izven delovnega obmocja!");
+        assert(lastAngleOffset == 2.5f);
+        cycle.update();
+        assert(emergencyStops == previousStops + 1);
+    };
+
+    // Meje veljajo že pri preverjanju noža in med pozicioniranjem.
+    startCycle();
+    testAngle = 19.01f;
+    expectAngleError();
+    startCycle();
+    testAngle = 3.99f;
+    expectAngleError();
+    startCycle();
+    testAngle = 10.0f;
+    cycle.update();
+    assert(cycle.getState() == CYCLE_MOVE_TO_START);
+    testAngle = 19.01f;
+    expectAngleError();
+
+    // Preverjanje je aktivno tudi med zagonom motorjev.
+    startCycle();
+    cycle.update();
+    assert(cycle.getState() == CYCLE_STARTING);
+    testAngle = 3.99f;
+    expectAngleError();
+
+    // Mejni vrednosti sta dovoljeni, prekoračitev pa takoj ustavi cikel.
+    startCycle();
+    cycle.update();
+    cycle.update();
+    testMillis += STARTUP_DELAY_MS;
+    cycle.update();
+    assert(cycle.getState() == CYCLE_DOWN);
+    testAngle = 19.0f;
+    cycle.update();
+    assert(cycle.getState() == CYCLE_DOWN);
+    testAngle = 19.01f;
+    expectAngleError();
+
+    startCycle();
+    cycle.update();
+    cycle.update();
+    testMillis += STARTUP_DELAY_MS;
+    cycle.update();
+    assert(cycle.getState() == CYCLE_DOWN);
+    cycle.update();
+    testMillis += 51;
+    testAngle = 5.0f;
+    cycle.update();
+    assert(cycle.getState() == CYCLE_UP);
+    testAngle = 4.0f;
+    cycle.update();
+    assert(cycle.getState() == CYCLE_UP);
+    testAngle = 3.99f;
+    expectAngleError();
+
+    // Ob mehki ustavitvi ostaneta ciljna kota aktivna tudi v stanju IDLE.
+    startCycle();
+    outputs.moveSpindleDown(200);
+    cycle.stop(true);
+    testAngle = 5.1f;
+    cycle.update();
+    assert(outputs.isSpindleSlowingToStop());
+    testAngle = 5.0f;
+    cycle.update();
+    assert(!outputs.isSpindleSlowingToStop());
+
+    startCycle();
+    outputs.moveSpindleUp(200);
+    cycle.stop(true);
+    testAngle = 17.9f;
+    cycle.update();
+    assert(outputs.isSpindleSlowingToStop());
+    testAngle = 18.0f;
+    cycle.update();
+    assert(!outputs.isSpindleSlowingToStop());
 }

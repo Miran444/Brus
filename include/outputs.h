@@ -24,7 +24,11 @@ private:
     
     // Motor vretena
     uint8_t spindleSpeed;        // 0-255
+    uint8_t spindleTargetSpeed;
+    uint8_t spindleRampStartSpeed;
+    uint32_t spindleRampStartTime;
     SpindleDirection spindleDir;
+    SpindleDirection spindleTargetDir;
     bool spindleMoving;
     bool spindleCommandMoving;
     
@@ -47,6 +51,7 @@ private:
     
     // PWM setup
     void setupPWM();
+    void updateSpindleSpeed();
     void updateSpeedControlSignal();
     
     // Privatne funkcije za cilinder
@@ -80,11 +85,13 @@ public:
     void moveSpindleUp(uint8_t speed = SPINDLE_SPEED_MEDIUM);
     void moveSpindleDown(uint8_t speed = SPINDLE_SPEED_MEDIUM);
     void stopSpindle();
+    void slowStopSpindle();
     
     uint8_t getSpindleSpeed() { return spindleSpeed; }
     SpindleDirection getSpindleDirection() { return spindleDir; }
     bool isSpindleMoving() { return spindleMoving; }
     bool isSpindleCommandMoving() { return spindleCommandMoving; }
+    bool isSpindleSlowingToStop() { return !spindleCommandMoving && spindleSpeed > 0; }
     
     // ===== VARNOST =====
     void emergencyStop();        // Izklop vseh izhodov

@@ -163,6 +163,9 @@ void AutoCycle::update() {
     if (state != CYCLE_IDLE && state != CYCLE_ERROR) {
         float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
         if (currentAngle < angleStop - 1.0f || currentAngle > angleStart + 1.0f) {
+            // napišemo napako in kot pri katerem je prišlo do prekoračitve
+            Serial.print("[AUTO_CYCLE] NAPAKA: Kot izven delovnega obmocja! Trenutni kot: ");
+            Serial.println(currentAngle);
             errorMessage = "Kot izven delovnega obmocja!";
             errorOccurred = true;
             outputs->emergencyStop();

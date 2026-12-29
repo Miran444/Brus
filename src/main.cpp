@@ -540,6 +540,9 @@ void restoreEmergencyStopStatus() {
 }
 
 void setup() {
+
+  // pauza za stabilizacijo sistema
+  delay(1000);  // 1 sekunda za stabilizacijo sistema
   // Inicializacija Serial komunikacije
   Serial.begin(115200);
   delay(1000);
@@ -1376,7 +1379,10 @@ void loop() {
           Serial.println("  -> Preklop na pgModeMAN");
           s1PageChangePending = true;
           display.showPage(2);
-        } else if (currentS1Mode == MODE_AUTO && (currentPage != 3 || display.isPageChangePending())) {
+        } else if (currentS1Mode == MODE_AUTO &&
+                   lastS1Mode == MODE_OFF &&
+                   currentPage == 1 &&
+                   (currentPage != 3 || display.isPageChangePending())) {
           Serial.println("  -> Preklop na pgModeAUTO");
           s1PageChangePending = true;
           display.showPage(3);
@@ -1707,20 +1713,8 @@ void loop() {
       autoModeActive = false;
     }
     
-    // Ob preklopu v AUTO način
-    if (mode == MODE_AUTO && lastMode != MODE_AUTO) {
-      // Če nismo na page3 (pgModeAUTO), pojdi na page3
-      // POMEMBNO: Samo če je sistem pripravljen (po PAGE event za stran 1)
-      if ((currentPage < 1 || currentPage > 3) && systemReady) {
-        Serial.println("[MODE_AUTO] Preklop na page3 (pgModeAUTO)");
-        s1PageChangePending = true;
-        display.showPage(3);
-      }
-      // Posodobi bStart gumb glede na pripravljenost
-      if (systemReady && !display.isPageChangePending()) {
-        updateAutoModeReadiness();
-      }
-    }
+    // Preklop na pgModeAUTO upravlja S1 mode tracking samo iz pgModeOFF.
+    // Če je nastavitev strani, strani ne zamenjamo avtomatsko.
     
     lastMode = mode;
   }

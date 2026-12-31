@@ -237,16 +237,26 @@ void safeModeLoop() {
   Serial.println("Program je v varnostnem nacinu - aktivna je diagnostika.");
   Serial.println("Čakam na napajanje iz usmernika...");
   Serial.println("========================================");
-  
+
+  bool safeModeLedOn = false;
+  unsigned long lastSafeModeLedToggle = millis();
+  neopixelWrite(RGB_BUILTIN, 0, 0, 0);
+
   while (!checkPowerPresence()) {
     // Feed watchdog
     yield();
     sendBluetoothTestMessages();
-    
+
+    unsigned long currentMillis = millis();
+    if (currentMillis - lastSafeModeLedToggle >= 500UL) {
+      lastSafeModeLedToggle = currentMillis;
+      safeModeLedOn = !safeModeLedOn;
+      neopixelWrite(RGB_BUILTIN, safeModeLedOn ? 32 : 0, 0, 0);
+    }
+
     // Preveri napajanje vsake 0.5s
     static unsigned long lastCheck = 0;
-    unsigned long currentMillis = millis();
-    
+
     if (currentMillis - lastCheck >= 500) {
       lastCheck = currentMillis;
       
@@ -279,7 +289,9 @@ void safeModeLoop() {
     
     delay(50);
   }
-  
+
+  neopixelWrite(RGB_BUILTIN, 0, 32, 0);
+
   // Reset flag za naslednji safe mode
   safeModeStatusShown = false;
   

@@ -48,7 +48,6 @@ typedef void (*NumericEventCallback)(int32_t value);
 class NextionDisplay {
 private:
     HardwareSerial* serial;
-    unsigned long lastUpdateTime;
     uint8_t currentPage;  // Trenutna stran Nextion displaya
     
     // Bufferi za preverjanje sprememb (posodobi samo če se vrednost spremeni)
@@ -89,6 +88,7 @@ private:
     uint8_t inFlightPage;
     unsigned long pageRequestTime;
     bool pageTimeoutReported;
+    bool healthWarningReported;
     
     // Helper funkcije
     void sendCommand(const char* cmd);

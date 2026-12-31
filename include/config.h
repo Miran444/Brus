@@ -5,7 +5,7 @@
 #define PRINT_DEBUG_NEX      0  // Ukazi, poslani na Nextion
 #define PRINT_DEBUG_INPUTS   0  // [INPUTS DEBUG] in spremenjeni vhodi
 #define PRINT_DEBUG_EVENTS   0  // [NEXTION] Unified event
-#define PRINT_DEBUG_ALARM    0  // Alarmi za temperaturo in meje vretena
+#define PRINT_DEBUG_ALARM    0  // Dodatni izpis ob klicu emergencyStop()
 #define PRINT_DEBUG_BBRUS    0  // [bBrus] in motor kamna
 #define PRINT_DEBUG_BPNEV    0  // [bPnev] in stanje cilindra
 #define PRINT_DEBUG_SPINDLE  1  // Premiki vretena

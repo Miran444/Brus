@@ -17,7 +17,6 @@ NextionDisplay display;
 AutoCycle autoCycle(&inputs, &outputs, &angleSensor, &display);
 Preferences preferences;
 IdleDisplayTimer idleDisplayTimer;
-bool bleDebugReady = false;
 
 // Časovniki
 unsigned long lastPrintTime = 0;
@@ -213,15 +212,23 @@ bool checkPowerPresence() {
   return powerPresent;
 }
 
-void sendBluetoothTestMessages() {
-  if (!bleDebugReady || !Debug.subscribed()) return;
-
-  static unsigned long lastTestTime = 0;
-  const unsigned long now = millis();
-  if (now - lastTestTime < 1000UL) return;
-  lastTestTime = now;
-  Debug.info("Testno sporocilo INFO");
-  Debug.sensor("Testno sporocilo SENSOR");
+void reportMagnetStatus() {
+  enum MagnetCondition { SENSOR_ABSENT, MAGNET_OK, MAGNET_MISSING, MAGNET_STRONG, MAGNET_WEAK };
+  static MagnetCondition previous = SENSOR_ABSENT;
+  MagnetCondition condition = SENSOR_ABSENT;
+  if (angleSensor.isSensorPresent()) {
+    const uint8_t status = angleSensor.getCachedMagnetStatus();
+    if (!(status & 0x20)) condition = MAGNET_MISSING;
+    else if (status & 0x08) condition = MAGNET_STRONG;
+    else if (status & 0x10) condition = MAGNET_WEAK;
+    else condition = MAGNET_OK;
+  }
+  if (condition != previous) {
+    if (condition == MAGNET_MISSING) Debug.error("AS5600: magnet ni zaznan");
+    else if (condition == MAGNET_STRONG) Debug.warning("AS5600: magnet je premocen");
+    else if (condition == MAGNET_WEAK) Debug.warning("AS5600: magnet je presibek");
+    previous = condition;
+  }
 }
 
 /**
@@ -232,7 +239,7 @@ void safeModeLoop() {
   Serial.println("========================================");
   Serial.println("VARNOSTNI NAČIN (SAFE MODE)");
   Serial.println("========================================");
-  Serial.println("OPOZORILO: Napajanje iz usmernika ni prisotno!");
+  Debug.error("Napajanje iz usmernika ni prisotno (ADC: %.2f V)", powerVoltage);
   Serial.println("Periferne enote (display, vhodi, senzorji) ne delujejo.");
   Serial.println("Program je v varnostnem nacinu - aktivna je diagnostika.");
   Serial.println("Čakam na napajanje iz usmernika...");
@@ -245,7 +252,6 @@ void safeModeLoop() {
   while (!checkPowerPresence()) {
     // Feed watchdog
     yield();
-    sendBluetoothTestMessages();
 
     unsigned long currentMillis = millis();
     if (currentMillis - lastSafeModeLedToggle >= 500UL) {
@@ -277,9 +283,7 @@ void safeModeLoop() {
       if (cmd.startsWith("angle=")) {
         float angle = cmd.substring(6).toFloat();
         if (angle >= 0 && angle <= 360) {
-          Serial.print("OPOZORILO: Simulator mode v safe mode. Kot: ");
-          Serial.print(angle, 1);
-          Serial.println("° (simulator še ni inicializiran)");
+          Debug.warning("Simulator v varnostnem nacinu se ni inicializiran; kot: %.1f", angle);
         }
       }
       
@@ -361,8 +365,7 @@ void onNextionNumeric(int32_t value) {
 }
 
 void showAutoWarning(const char* message) {
-  Serial.print("[START_CYCLE] ");
-  Serial.println(message);
+  Debug.warning("[START_CYCLE] %s", message);
   if (currentPage == 3) {
     display.setText("tStatus_pg3", message);
     lastStatusPg3 = message;
@@ -441,7 +444,10 @@ bool startAutoCycleFromRequest() {
                   speedZacetni, speedSredina, speedKoncni,
                   as5600AngleOffset, moveTimeoutMs, positionTimeoutMs);
   if (autoCycle.hasError()) {
-    showAutoWarning("NAPAKA pri zagonu cikla!");
+    if (currentPage == 3) {
+      display.setText("tStatus_pg3", "NAPAKA pri zagonu cikla!");
+      lastStatusPg3 = "NAPAKA pri zagonu cikla!";
+    }
     return false;
   }
 
@@ -457,6 +463,12 @@ bool startAutoCycleFromRequest() {
 
 void setReferenceStatus(const char* status) {
   if (lastStatusPg5Cache != status) {
+    if (strcmp(status, "NAPAKA: Pozicioniraj vreteno med 0-30°!") == 0) {
+      Debug.warning("[Ref] Kot %.1f izven mej 0-30",
+                    angleSensor.getCalibratedAngle(as5600AngleOffset));
+    } else if (strcmp(status, "OPOZORILO: Referenčni hod bo prepisal obstoječe!") == 0) {
+      Debug.warning("[Ref] Referencni hod bo prepisal obstojece podatke");
+    }
     display.setText("tStatus_pg5", status);
     lastStatusPg5Cache = status;
   }
@@ -612,9 +624,7 @@ void setup() {
   // Inicializacija avtomatskega cikla
   autoCycle.begin();
 
-  Debug.enableSerial(false);
-  bleDebugReady = Debug.begin("Brus Debug");
-  if (!bleDebugReady) {
+  if (!Debug.begin("Brus Debug")) {
     Serial.println("NAPAKA: Bluetooth diagnostike ni bilo mogoce inicializirati.");
   }
   
@@ -639,8 +649,6 @@ void setup() {
   // Senzor inicializiraj šele, ko je njegovo napajanje prisotno.
   if (angleSensor.begin(&Wire)) {
     Serial.println("AS5600 senzor inicializiran");
-  } else {
-    Serial.println("NAPAKA: AS5600 senzor ni najden!");
   }
   inputs.setAngleEncoder(&angleSensor);
   
@@ -888,15 +896,8 @@ void handleTouchPress(uint8_t componentId) {
             Serial.println(pnevActive ? "ON" : "OFF");
 #endif
           } else {
-#if PRINT_DEBUG_BPNEV
-            Serial.print("[bPnev] NAPAKA: Kot izven mej! Trenutni: ");
-            Serial.print(currentAngle, 1);
-            Serial.print("°, Meje: ");
-            Serial.print(calibratedMinAngle, 1);
-            Serial.print("-");
-            Serial.print(calibratedMaxAngle, 1);
-            Serial.println("°");
-#endif
+            Debug.warning("[bPnev] Kot %.1f izven mej %.1f-%.1f",
+                          currentAngle, calibratedMinAngle, calibratedMaxAngle);
             display.setText("tStatus_pg2", "NAPAKA: Kot izven mej!");
           }
         } else {
@@ -1002,15 +1003,13 @@ void handleTouchPress(uint8_t componentId) {
         }
         
         if (outputs.isSpindleMoving()) {
+          Debug.warning("[bRefStart] Pocakajte, da se vreteno ustavi");
           setReferenceStatus("Pocakajte, da se vreteno ustavi!");
           break;
         }
         // Sicer začni nov ref. hod - preveri kot
         float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
         if (currentAngle < 0.0 || currentAngle > 30.0) {
-          Serial.print("[bRefStart] NAPAKA: Kot izven mej! Trenutni: ");
-          Serial.print(currentAngle, 1);
-          Serial.println("° (zahtevano: 0-30°)");
           setReferenceStatus("NAPAKA: Pozicioniraj vreteno med 0-30°!");
           break;
         }
@@ -1059,12 +1058,8 @@ void handleTouchPress(uint8_t componentId) {
           
           // Validacija: Začetni kot mora biti večji od končnega
           if (tempAngleStart <= tempAngleStop) {
-            Serial.println("[bNastaviKote] NAPAKA: Začetni kot mora biti večji od končnega!");
-            Serial.print("  Start: ");
-            Serial.print(tempAngleStart, 1);
-            Serial.print("°, Stop: ");
-            Serial.print(tempAngleStop, 1);
-            Serial.println("°");
+            Debug.warning("[bNastaviKote] Zacetni kot %.1f mora biti vecji od koncnega %.1f",
+                          tempAngleStart, tempAngleStop);
             angleSettingMode = ANGLE_IDLE;
             display.setText("bNastaviKote", "Nastavi");
             display.setText("tStatus_pg7", "NAPAKA: Začetni > končni!");
@@ -1074,29 +1069,23 @@ void handleTouchPress(uint8_t componentId) {
           // Preveri ali so koti znotraj kalibriranih limitov
           if (anglesCalibrated) {
             if (tempAngleStart > calibratedMaxAngle) {
-              Serial.print("[bNastaviKote] NAPAKA: Začetni kot ");
-              Serial.print(tempAngleStart, 1);
-              Serial.print("° presega max limit ");
-              Serial.print(calibratedMaxAngle, 1);
-              Serial.println("°");
+              Debug.warning("[bNastaviKote] Zacetni kot %.1f presega max %.1f",
+                            tempAngleStart, calibratedMaxAngle);
               angleSettingMode = ANGLE_IDLE;
               display.setText("bNastaviKote", "Nastavi");
               display.setText("tStatus_pg7", "NAPAKA: Presežen max limit!");
               return;
             }
             if (tempAngleStop < calibratedMinAngle) {
-              Serial.print("[bNastaviKote] NAPAKA: Končni kot ");
-              Serial.print(tempAngleStop, 1);
-              Serial.print("° presega min limit ");
-              Serial.print(calibratedMinAngle, 1);
-              Serial.println("°");
+              Debug.warning("[bNastaviKote] Koncni kot %.1f presega min %.1f",
+                            tempAngleStop, calibratedMinAngle);
               angleSettingMode = ANGLE_IDLE;
               display.setText("bNastaviKote", "Nastavi");
               display.setText("tStatus_pg7", "NAPAKA: Presežen min limit!");
               return;
             }
           } else {
-            Serial.println("[bNastaviKote] OPOZORILO: Koti niso preverjeni - kalibracija ni opravljena!");
+            Debug.warning("[bNastaviKote] Koti niso preverjeni - kalibracija ni opravljena");
           }
           
           // Koti so veljavni - pripravi za shranjevanje
@@ -1235,20 +1224,13 @@ void loop() {
   checkPowerPresence();
   if (!powerPresent) {
     idleDisplayTimer.reset();
-    display.discardPartialEvent();
     // Napajanje je izpadlo - pojdi v safe mode
-    Serial.println("========================================");
-    Serial.println("OPOZORILO: Napajanje iz usmernika IZPADLO!");
-    Serial.print("ADC napetost: ");
-    Serial.print(powerVoltage, 2);
-    Serial.println(" V");
-    Serial.println("========================================");
-    
     // Ustavi vse izhode (varnostno) - samo enkrat
     outputs.emergencyStop();
     autoCycle.stop();
     refState = REF_IDLE;
     referenceRunCompleted = false;
+    display.discardPartialEvent();
     
     // Pojdi v safe mode zanko - tukaj ostane dokler napajanje ne pride nazaj
     safeModeLoop();
@@ -1256,8 +1238,6 @@ void loop() {
     // Senzor je lahko med izpadom napajanja izgubil povezavo.
     if (angleSensor.begin(&Wire)) {
       Serial.println("AS5600 senzor ponovno inicializiran");
-    } else {
-      Serial.println("NAPAKA: AS5600 senzor po vrnitvi napajanja ni najden!");
     }
     
     // Ko se vrne iz safe mode:
@@ -1319,7 +1299,7 @@ void loop() {
     pnevActive = false;
     bGorPressed = false;
     bDolPressed = false;
-    Serial.println("*** RESET - EMERGENCY STOP ***");
+    Debug.error("RESET - EMERGENCY STOP");
     showEmergencyStopStatus();
   } else if (!resetPressed && emergencyStopActive) {
     emergencyStopActive = false;
@@ -1335,7 +1315,7 @@ void loop() {
   if (emergencyStopActive) {
     while (Serial.available()) Serial.read();
     display.update(currentMillis);
-    sendBluetoothTestMessages();
+    reportMagnetStatus();
     return;
   }
   
@@ -1373,7 +1353,7 @@ void loop() {
         Serial.print(angle, 1);
         Serial.println("°");
       } else {
-        Serial.println("NAPAKA: Kot mora biti med 0-360°");
+        Debug.warning("Simulator: kot mora biti med 0 in 360 stopinj");
       }
     }
     // Ukaz: page=X - test page change
@@ -1384,7 +1364,7 @@ void loop() {
         Serial.println(page);
         display.showPage(page);
       } else {
-        Serial.println("NAPAKA: Page mora biti 0-7");
+        Debug.warning("Test strani: page mora biti med 0 in 7");
       }
     }
     // Očisti preostale byte iz bufferja
@@ -1428,16 +1408,19 @@ void loop() {
   
   autoCycle.checkStopping();
 
+  bool upperLimitReached = false;
+  bool lowerLimitReached = false;
   // Tudi med mehkim ustavljanjem ostanejo koncna stikala in meje aktivne.
   if (outputs.isSpindleSlowingToStop() ||
       (!isReferenceRunActive() && inputs.getS1Mode() == MODE_MANUAL &&
        outputs.getSpindleSpeed() > 0)) {
     const SpindleDirection dir = outputs.getSpindleDirection();
     const float angle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-    if ((dir == SPINDLE_UP && (inputs.isSpindleAtTop() ||
-          (anglesCalibrated && angle >= calibratedMaxAngle))) ||
-        (dir == SPINDLE_DOWN && (inputs.isSpindleAtBottom() ||
-          (anglesCalibrated && angle <= calibratedMinAngle)))) {
+    upperLimitReached = dir == SPINDLE_UP && (inputs.isSpindleAtTop() ||
+        (anglesCalibrated && angle >= calibratedMaxAngle));
+    lowerLimitReached = dir == SPINDLE_DOWN && (inputs.isSpindleAtBottom() ||
+        (anglesCalibrated && angle <= calibratedMinAngle));
+    if (upperLimitReached || lowerLimitReached) {
       outputs.stopSpindle();
     }
   }
@@ -1777,17 +1760,13 @@ void loop() {
       if (wantMoveUp && currentAngle >= calibratedMaxAngle) {
         outputs.stopSpindle();
         display.setText("tStatus_pg7", "ALARM: Max limit!");
-#if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen maksimalni limit kota!");
-#endif
+        upperLimitReached = true;
         wantMoveUp = false;
       }
       if (wantMoveDown && currentAngle <= calibratedMinAngle) {
         outputs.stopSpindle();
         display.setText("tStatus_pg7", "ALARM: Min limit!");
-#if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen minimalni limit kota!");
-#endif
+        lowerLimitReached = true;
         wantMoveDown = false;
       }
     }
@@ -1840,9 +1819,7 @@ void loop() {
         } else if (currentPage == 2) {
           display.setText("tStatus_pg2", "ALARM: Max limit!");
         }
-#if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen maksimalni limit kota!");
-#endif
+        upperLimitReached = true;
         wantMoveUp = false;
       }
       if (wantMoveDown && currentAngle <= calibratedMinAngle) {
@@ -1852,9 +1829,7 @@ void loop() {
         } else if (currentPage == 2) {
           display.setText("tStatus_pg2", "ALARM: Min limit!");
         }
-#if PRINT_DEBUG_ALARM
-        Serial.println("ALARM: Dosežen minimalni limit kota!");
-#endif
+        lowerLimitReached = true;
         wantMoveDown = false;
       }
     }
@@ -1888,13 +1863,21 @@ void loop() {
   }
   
   // ===== TEMPERATURA ALARM =====
+  static bool lastUpperLimitReached = false;
+  static bool lastLowerLimitReached = false;
+  static bool temperatureAlarmReported = false;
   if (inputs.isTempAlarm()) {
     outputs.emergencyStop();
     autoCycle.stop();
-#if PRINT_DEBUG_ALARM
-    Serial.println("!!! TEMPERATURA ALARM - SISTEM USTAVLJEN !!!");
-#endif
+    if (!temperatureAlarmReported) Debug.error("TEMPERATURNI ALARM - SISTEM USTAVLJEN");
+    temperatureAlarmReported = true;
+  } else {
+    temperatureAlarmReported = false;
   }
+  if (upperLimitReached && !lastUpperLimitReached) Debug.warning("Dosezena zgornja meja vretena");
+  if (lowerLimitReached && !lastLowerLimitReached) Debug.warning("Dosezena spodnja meja vretena");
+  lastUpperLimitReached = upperLimitReached;
+  lastLowerLimitReached = lowerLimitReached;
   
   // ===== PREVERJANJE NAPAK CILINDRA NOŽA =====
   if (outputs.hasKnifeCylinderError()) {
@@ -1902,8 +1885,6 @@ void loop() {
     if (pnevActive) {
       pnevActive = false;
       display.setPnevState(false);
-      Serial.print("!!! NAPAKA CILINDRA: ");
-      Serial.println(outputs.getKnifeCylinderError());
       
       // Prikaži napako na displayu če smo na page2
       if (currentPage == 2) {
@@ -2019,7 +2000,7 @@ void loop() {
 
   }
   
-  sendBluetoothTestMessages();
+  reportMagnetStatus();
   delay(10); // Kratka zakasnitev za stabilnost
 }
 
@@ -2087,7 +2068,7 @@ void loadAnglesFromPreferences() {
     Serial.println("°");
   } else {
     anglesCalibrated = false;
-    Serial.println("OPOZORILO: Kalibracija ni opravljena - uporabite Ref na page3");
+    Debug.warning("Kalibracija ni opravljena - uporabite referencni hod");
   }
 
   // Preveri ali so časi referenčnega hoda veljavni
@@ -2104,7 +2085,7 @@ void loadAnglesFromPreferences() {
     Serial.print(elapsedTime_ref, 1);
     Serial.println(" s");
   } else {
-    Serial.println("  OPOZORILO: Časi niso veljavni - izvedite referenčni hod");
+    Debug.warning("Casi niso veljavni - izvedite referencni hod");
   }
   
   Serial.println("Hitrosti naložene iz NVS:");
@@ -2126,7 +2107,7 @@ void loadAnglesFromPreferences() {
     Serial.print(revPerAngle, 1);
     Serial.println(" obr/°");
   } else {
-    Serial.println("  OPOZORILO: RevPerAngle ni nastavljen - uporabite Ref");
+    Debug.warning("RevPerAngle ni nastavljen - izvedite referencni hod");
   }
 }
 
@@ -2365,6 +2346,7 @@ void updateMagnetCalibrationDisplay(bool forceUpdate) {
   static uint8_t lastAGC = 255;  // Nemogoča vrednost za prvo pošiljanje
   static uint8_t lastStatus = 255;
   static bool lastSensorPresent = true;
+  static int lastAgcCondition = 0;
   
   // Če je forceUpdate true, resetiraj cache da se vse ponovno pošlje
   if (forceUpdate) {
@@ -2376,6 +2358,7 @@ void updateMagnetCalibrationDisplay(bool forceUpdate) {
   // Preveri če je senzor prisoten
   bool sensorPresent = angleSensor.isSensorPresent();
   if (!sensorPresent) {
+    lastAgcCondition = 0;
     if (lastSensorPresent) {  // Samo ob spremembi
       display.setText("tStatus_pg8", "AS5600 NI ZAZNAN!");
       display.setText("tAGC", "--");
@@ -2392,6 +2375,12 @@ void updateMagnetCalibrationDisplay(bool forceUpdate) {
   // Preberi AGC in Status
   uint8_t agc = angleSensor.getAGC();
   uint8_t status = angleSensor.getMagnetStatus();
+  const int agcCondition = agc < 48 ? 1 : (agc > 80 ? 2 : 0);
+  if (agcCondition != lastAgcCondition && (status & 0x20) && !(status & 0x18)) {
+    if (agcCondition == 1) Debug.warning("AS5600: magnet je premocen po AGC (%u)", static_cast<unsigned>(agc));
+    else if (agcCondition == 2) Debug.warning("AS5600: magnet je presibek po AGC (%u)", static_cast<unsigned>(agc));
+  }
+  lastAgcCondition = agcCondition;
   
   // Posodobi AGC samo če se je spremenil
   if (agc != lastAGC) {
@@ -2455,7 +2444,7 @@ void processSavedAngles() {
   
   // Validacija: Začetni kot mora biti večji od končnega
   if (start <= stop) {
-    Serial.println("[ANGLE] NAPAKA: Začetni kot mora biti večji od končnega!");
+    Debug.warning("[ANGLE] Zacetni kot %.1f mora biti vecji od koncnega %.1f", start, stop);
     display.setText("tStatus_pg7", "NAPAKA: Zacetni > Koncni!");
     // Deaktiviraj bSave in resetiraj način
     display.setButtonState("bSave", false);
@@ -2600,6 +2589,7 @@ void updateAutoModeReadiness() {
     lastBStartEnabled = ready;
   }
   if (lastStatusPg3 != status) {
+    if (!ready) Debug.warning("[AUTO] %s", status.c_str());
     display.setText("tStatus_pg3", status.c_str());
     lastStatusPg3 = status;
   }
@@ -2781,7 +2771,7 @@ void failReferenceReturn(const char* message) {
   referenceRunCompleted = false;
   // Zaporedje je zaključeno
   referencePass = 0;
-  Serial.println(message);
+  Debug.error("%s", message);
   display.setText("bRefStart", "RESET");
   setReferenceStatus(message);
 }
@@ -3032,7 +3022,7 @@ void finishReferenceRun() {
     anglesCalibrated = true;
     timesCalibrated = areReferenceTimesValid();
     if (!timesCalibrated) {
-      Serial.println("OPOZORILO: Časi niso veljavni - ponovite referenčni hod");
+      Debug.warning("Casi niso veljavni - ponovite referencni hod");
     }
 
     Serial.println("Podatki shranjeni v NVS");
@@ -3170,6 +3160,7 @@ void handlePageChange(uint8_t newPage) {
       // Preveri pogoje in nastavi statusno sporočilo
       if (!anglesCalibrated) {
         display.setText("tStatus_pg2", "OPOZORILO: Ni referencnega hoda!");
+        Debug.warning("[MAN] Ni referencnega hoda");
       } else {
         display.setText("tStatus_pg2", "Rocni nacin - uporabite tipke ali gumbe");
       }

@@ -1,4 +1,5 @@
 #include "as5600.h"
+#include <DebugSerial.h>
 
 AS5600::AS5600() {
     wire = nullptr;
@@ -31,7 +32,7 @@ bool AS5600::begin(TwoWire* i2c) {
         return true;
     } else {
         sensorPresent = false;
-        Serial.println("OPOZORILO: AS5600 ni najden na I2C vodilu!");
+        Debug.error("AS5600 ni najden na I2C vodilu; aktiven bo simulator");
         return false;
     }
 }

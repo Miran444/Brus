@@ -59,6 +59,7 @@ public:
     // Status
     bool isSensorPresent() { return sensorPresent; }
     bool isMagnetDetected();        // Ali je magnet prisoten
+    uint8_t getCachedMagnetStatus() const { return magnetStatus; }
     uint8_t getMagnetStatus();      // Prebere svež status register
     uint16_t getMagnetStrength();
     uint8_t getAGC();               // Preberi AGC vrednost (0-128 @ 3.3V)

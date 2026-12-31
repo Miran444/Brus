@@ -1,8 +1,8 @@
 #include "nextion.h"
+#include <DebugSerial.h>
 
 NextionDisplay::NextionDisplay() {
     serial = nullptr;
-    lastUpdateTime = 0;
     currentPage = 0;  // Začetna stran
     
     // Inicializacija bufferjev
@@ -42,6 +42,7 @@ NextionDisplay::NextionDisplay() {
     inFlightPage = 0;
     pageRequestTime = 0;
     pageTimeoutReported = false;
+    healthWarningReported = false;
 }
 
 void NextionDisplay::begin() {
@@ -86,21 +87,14 @@ void NextionDisplay::begin() {
                 startupReceived = true;
                 break;
             } else {
-                Serial.print("[NEXTION] Nepričakovani podatki: ");
-                for (int i = 0; i < 10; i++) {
-                    Serial.print("0x");
-                    if (buf[i] < 0x10) Serial.print("0");
-                    Serial.print(buf[i], HEX);
-                    Serial.print(" ");
-                }
-                Serial.println();
+                Debug.warning("[NEXTION] Nepricakovani zagonski podatki");
             }
         }
         delay(10);
     }
     
     if (!startupReceived) {
-        Serial.println("[NEXTION] ✗ NAPAKA: Startup sekvenca (10B) ni prejeta!");
+        Debug.warning("[NEXTION] Startup sekvenca (10B) ni prejeta");
         errorCount++;
     } else {
         Serial.println("[NEXTION] ✓ Startup uspešen");
@@ -155,21 +149,14 @@ void NextionDisplay::waitForStartup() {
                 startupReceived = true;
                 break;
             } else {
-                Serial.print("[NEXTION] Nepričakovani podatki: ");
-                for (int i = 0; i < 10; i++) {
-                    Serial.print("0x");
-                    if (buf[i] < 0x10) Serial.print("0");
-                    Serial.print(buf[i], HEX);
-                    Serial.print(" ");
-                }
-                Serial.println();
+                Debug.warning("[NEXTION] Nepricakovani zagonski podatki");
             }
         }
         delay(10);
     }
     
     if (!startupReceived) {
-        Serial.println("[NEXTION] ✗ NAPAKA: Startup sekvenca (10B) ni prejeta!");
+        Debug.warning("[NEXTION] Startup sekvenca (10B) ni prejeta");
         errorCount++;
     }
     
@@ -233,7 +220,7 @@ void NextionDisplay::clearBuffer() {
 
 void NextionDisplay::discardPartialEvent() {
     if (rxBufferIndex > 0 || startupBytesMatched > 0) {
-        Serial.println("[NEXTION] Nepopoln dogodek ob izpadu napajanja zavržen");
+        Debug.warning("[NEXTION] Nepopoln dogodek ob izpadu napajanja zavrzen");
         rxBufferIndex = 0;
         startupBytesMatched = 0;
     }
@@ -245,7 +232,7 @@ bool NextionDisplay::detectStartupSequence() {
     static const uint8_t startup[] = {0, 0, 0, 0xff, 0xff, 0xff, 0x88, 0xff, 0xff, 0xff};
     while (serial->available()) {
         if (serial->peek() != startup[startupBytesMatched]) {
-            Serial.println("[NEXTION] Nepopolno zagonsko zaporedje ali neveljaven ukaz 0x00");
+            Debug.warning("[NEXTION] Nepopolno zagonsko zaporedje ali neveljaven ukaz 0x00");
             startupBytesMatched = 0;
             errorCount++;
             return false;
@@ -334,8 +321,7 @@ bool NextionDisplay::readEvent() {
             serial->read();
             serial->read();
         }
-        Serial.println("[NEXTION] ⚠️ NAPAKA: Invalid variable/attribute (0x1A)");
-        Serial.println("[NEXTION] -> Poslali smo ukaz za neobstoječ objekt ali atribut");
+        Debug.warning("[NEXTION] Neveljavna spremenljivka ali atribut (0x1A)");
         errorCount++;
         return false;
     }
@@ -360,7 +346,7 @@ bool NextionDisplay::processUnifiedEvent() {
         if (rxBufferIndex > 0 &&
             (serial->peek() == '#' || serial->peek() == 0x00) &&
             memchr(rxBuffer, ':', rxBufferIndex) == nullptr) {
-            Serial.println("[NEXTION] Napaka: prekinjeno ime unified dogodka");
+            Debug.warning("[NEXTION] Prekinjeno ime unified dogodka");
             rxBufferIndex = 0;
             errorCount++;
             return false;
@@ -373,7 +359,7 @@ bool NextionDisplay::processUnifiedEvent() {
             break;
         }
         if (rxBufferIndex == sizeof(rxBuffer) - 1) {
-            Serial.println("[NEXTION] Napaka: predolg unified event");
+            Debug.warning("[NEXTION] Predolg unified dogodek");
             rxBufferIndex = 0;
             errorCount++;
             return false;
@@ -392,7 +378,7 @@ bool NextionDisplay::processUnifiedEvent() {
         eventName += static_cast<char>(rxBuffer[pos++]);
     }
     if (pos == end || end - pos - 1 > 4) {
-        Serial.println("[NEXTION] Napaka: neveljaven unified event");
+        Debug.warning("[NEXTION] Neveljaven unified dogodek");
         rxBufferIndex = 0;
         errorCount++;
         return false;
@@ -432,7 +418,8 @@ bool NextionDisplay::processUnifiedEvent() {
 
             if (pageChangePending) {
                 if (pageId != inFlightPage) {
-                    Serial.println("[NEXTION] Nepričakovana potrditev strani; čakam na zahtevano stran");
+                    Debug.warning("[NEXTION] Nepricakovana potrditev strani %u; pricakovana %u",
+                                  static_cast<unsigned>(pageId), static_cast<unsigned>(inFlightPage));
                     return true;
                 }
                 if (requestedPage != inFlightPage) {
@@ -523,9 +510,7 @@ bool NextionDisplay::processUnifiedEvent() {
         }
     }
     else {
-        Serial.print("[NEXTION] Unknown unified event: '");
-        Serial.print(eventName);
-        Serial.println("'");
+        Debug.warning("[NEXTION] Neznan unified dogodek: %s", eventName.c_str());
     }
     
     return false;
@@ -574,8 +559,7 @@ bool NextionDisplay::processEvent(uint8_t eventType) {
         
         default:
             // Neznan tip dogodka
-            Serial.print("[NEXTION] Unknown event type: 0x");
-            Serial.println(eventType, HEX);
+            Debug.warning("[NEXTION] Neznan tip dogodka: 0x%02X", static_cast<unsigned>(eventType));
             serial->read();  // Počisti prvi byte
             errorCount++;
             return false;
@@ -602,7 +586,7 @@ bool NextionDisplay::readTouchEventData(NextionTouchEvent& event) {
     
     // Validacija
     if (buffer[4] != 0xFF || buffer[5] != 0xFF || buffer[6] != 0xFF) {
-        Serial.println("[NEXTION] Invalid touch event terminator");
+        Debug.warning("[NEXTION] Neveljaven zakljucek touch dogodka");
         return false;
     }
     
@@ -646,7 +630,7 @@ bool NextionDisplay::readStringEventData(String& data) {
     }
     
     if (ffCount < 3) {
-        Serial.println("[NEXTION] String event timeout");
+        Debug.warning("[NEXTION] Casovna omejitev string dogodka");
         return false;
     }
     
@@ -670,7 +654,7 @@ bool NextionDisplay::readNumericEventData(int32_t& value) {
     
     // Validacija
     if (buffer[0] != 0x71 || buffer[5] != 0xFF || buffer[6] != 0xFF || buffer[7] != 0xFF) {
-        Serial.println("[NEXTION] Invalid numeric event format");
+        Debug.warning("[NEXTION] Neveljaven numeric dogodek");
         return false;
     }
     
@@ -785,7 +769,7 @@ void NextionDisplay::setGlobalVariable(const char* varName, int32_t value) {
 
 int32_t NextionDisplay::getGlobalVariable(const char* varName) {
     if (!canSendPageData()) {
-        Serial.println("[NEXTION] Branje spremenljivke ni mogoče med menjavo strani");
+        Debug.warning("[NEXTION] Branje spremenljivke ni mogoce med menjavo strani");
         return -1;
     }
     // Preberi globalno spremenljivko
@@ -1014,7 +998,7 @@ bool NextionDisplay::parseAngleSettings(String data, float &startAngle, float &e
     int id6Pos = data.indexOf("ID6:");
     
     if (id5Pos == -1 || id6Pos == -1) {
-        Serial.println("[NEXTION] ERROR: Invalid format - missing ID5 or ID6");
+        Debug.warning("[NEXTION] Manjka ID5 ali ID6");
         return false;
     }
     
@@ -1022,7 +1006,7 @@ bool NextionDisplay::parseAngleSettings(String data, float &startAngle, float &e
     int semicolonPos = data.indexOf(";", id5Pos);
     
     if (semicolonPos == -1) {
-        Serial.println("[NEXTION] ERROR: Missing semicolon separator");
+        Debug.warning("[NEXTION] Manjka podpicje v podatkih o kotih");
         return false;
     }
     
@@ -1049,10 +1033,10 @@ bool NextionDisplay::parseAngleSettings(String data, float &startAngle, float &e
     return true;
 }
 
-void NextionDisplay::update(unsigned long currentMillis) {
+void NextionDisplay::update(unsigned long) {
     if ((startupBytesMatched > 0 || rxBufferIndex > 0) &&
         static_cast<unsigned long>(millis() - lastRxTime) >= 1000) {
-        Serial.println("[NEXTION] Napaka: časovna omejitev nepopolnega dogodka");
+        Debug.warning("[NEXTION] Casovna omejitev nepopolnega dogodka");
         startupBytesMatched = 0;
         rxBufferIndex = 0;
         errorCount++;
@@ -1078,17 +1062,17 @@ void NextionDisplay::update(unsigned long currentMillis) {
 
     if (pageChangePending && !pageTimeoutReported &&
         static_cast<unsigned long>(millis() - pageRequestTime) >= 3000) {
-        Serial.print("[NEXTION] NAPAKA: Ni potrditve PAGE za stran ");
-        Serial.println(inFlightPage);
+        Debug.warning("[NEXTION] Ni potrditve PAGE za stran %u", static_cast<unsigned>(inFlightPage));
         pageTimeoutReported = true;
         errorCount++;
     }
     
     // Preveri health status
-    if (!isHealthy() && (currentMillis - lastUpdateTime) > 10000) {
-        Serial.print("[NEXTION] WARNING: Error count high: ");
-        Serial.println(errorCount);
-        lastUpdateTime = currentMillis;
+    if (!isHealthy() && !healthWarningReported) {
+        Debug.warning("[NEXTION] Povecano stevilo napak: %u", static_cast<unsigned>(errorCount));
+        healthWarningReported = true;
+    } else if (isHealthy()) {
+        healthWarningReported = false;
     }
 }
 
@@ -1097,6 +1081,7 @@ void NextionDisplay::update(unsigned long currentMillis) {
 void NextionDisplay::resetStatistics() {
     errorCount = 0;
     eventsProcessed = 0;
+    healthWarningReported = false;
     Serial.println("[NEXTION] Statistics reset");
 }
 

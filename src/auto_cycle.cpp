@@ -1,5 +1,6 @@
 #include "auto_cycle.h"
 #include "nextion.h"
+#include <DebugSerial.h>
 
 AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionDisplay* disp) {
     inputs = inp;
@@ -38,20 +39,14 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
     // Validacija: preveri ali so koti znotraj kalibriranih limitov
     if (isCalibrated && angleStart > 0.0 && angleStop > 0.0) {
         if (angleStart > calibratedMax) {
-            Serial.print("ERROR: Start angle ");
-            Serial.print(angleStart);
-            Serial.print(" presega maksimalni limit ");
-            Serial.println(calibratedMax);
+            Debug.warning("[AutoCycle] Zacetni kot %.1f presega max %.1f", angleStart, calibratedMax);
             errorMessage = "Start>Max";
             errorOccurred = true;
             enterState(CYCLE_ERROR);
             return;
         }
         if (angleStop < calibratedMin) {
-            Serial.print("ERROR: Stop angle ");
-            Serial.print(angleStop);
-            Serial.print(" presega minimalni limit ");
-            Serial.println(calibratedMin);
+            Debug.warning("[AutoCycle] Koncni kot %.1f presega min %.1f", angleStop, calibratedMin);
             errorMessage = "Stop<Min";
             errorOccurred = true;
             enterState(CYCLE_ERROR);
@@ -59,7 +54,7 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
         }
         Serial.println("[AutoCycle] Koti preverjeni - znotraj limitov");
     } else if (!isCalibrated) {
-        Serial.println("[AutoCycle] OPOZORILO: Start brez kalibracije!");
+        Debug.warning("[AutoCycle] Start brez kalibracije");
     }
     
     // Shrani parametre
@@ -163,9 +158,6 @@ void AutoCycle::update() {
     if (state != CYCLE_IDLE && state != CYCLE_ERROR) {
         float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
         if (currentAngle < angleStop - 1.0f || currentAngle > angleStart + 1.0f) {
-            // napišemo napako in kot pri katerem je prišlo do prekoračitve
-            Serial.print("[AUTO_CYCLE] NAPAKA: Kot izven delovnega obmocja! Trenutni kot: ");
-            Serial.println(currentAngle);
             errorMessage = "Kot izven delovnega obmocja!";
             errorOccurred = true;
             outputs->emergencyStop();
@@ -221,15 +213,6 @@ void AutoCycle::processStateCheckKnife() {
     
     // Preveri ali je kot med minAngle in maxAngle
     if (currentAngle < calibratedMin || currentAngle > calibratedMax) {
-        Serial.println("[CHECK_KNIFE] NAPAKA: Nož ni montiran ali ni naslonjen na brusni kamen!");
-        Serial.print("Trenutni kot ");
-        Serial.print(currentAngle);
-        Serial.print("° je izven območja [");
-        Serial.print(calibratedMin);
-        Serial.print("° - ");
-        Serial.print(calibratedMax);
-        Serial.println("°]");
-        
         errorMessage = "Noz ni montiran!";
         errorOccurred = true;
         display->setStatus("NAPAKA: Montiraj nož!");
@@ -653,8 +636,16 @@ void AutoCycle::processStateError(bool outputsAlreadyStopped) {
             outputs->emergencyStop();
         }
         
-        Serial.println("!!! NAPAKA V CIKLU !!!");
-        Serial.println(errorMessage);
+        if (!(outputs->hasKnifeCylinderError() &&
+              errorMessage == outputs->getKnifeCylinderError().c_str()) &&
+            !(errorMessage == "Start>Max") && !(errorMessage == "Stop<Min")) {
+            if (errorMessage == "Kot izven delovnega obmocja!") {
+                Debug.error("[AutoCycle] %s Kot: %.1f", errorMessage.c_str(),
+                            angleSensor->getCalibratedAngle(angleOffset));
+            } else {
+                Debug.error("[AutoCycle] %s", errorMessage.c_str());
+            }
+        }
         
         // Status na display
         display->setStatusError(true);

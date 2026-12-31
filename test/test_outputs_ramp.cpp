@@ -1,9 +1,11 @@
 #include "outputs.h"
 #include "inputs.h"
+#include <DebugSerial.h>
 #include <cassert>
 
 unsigned long testMillis = 0;
 TestLog Serial;
+DebugSerial Debug;
 TwoWire Wire;
 static int pwm = 0;
 static int direction = LOW;

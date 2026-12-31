@@ -1,9 +1,11 @@
 #include "nextion.h"
+#include <DebugSerial.h>
 #include <cassert>
 #include <vector>
 
 unsigned long testMillis = 0;
 TestLog Serial;
+DebugSerial Debug;
 HardwareSerial* HardwareSerial::instance = nullptr;
 
 static std::vector<int> pages;
@@ -136,4 +138,21 @@ int main() {
     display.clearStartupFlag();
     display.update(millis());
     assert((pages == std::vector<int>{1}));
+
+    display.resetStatistics();
+    Serial.text.clear();
+    append({0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33});
+    for (int i = 0; i < 10; ++i) display.update(millis());
+    const std::string healthMessage = "[WARNING] [NEXTION] Povecano stevilo napak:";
+    size_t warning = Serial.text.find(healthMessage);
+    assert(warning != std::string::npos);
+    testMillis += 30000;
+    display.update(millis());
+    assert(Serial.text.find(healthMessage, warning + 1) == std::string::npos);
+
+    display.resetStatistics();
+    Serial.text.clear();
+    append({0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33});
+    for (int i = 0; i < 10; ++i) display.update(millis());
+    assert(Serial.text.find(healthMessage) != std::string::npos);
 }

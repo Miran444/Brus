@@ -1,10 +1,12 @@
 #include "auto_cycle.h"
 #include "nextion.h"
+#include <DebugSerial.h>
 #include <cassert>
 #include <string>
 
 unsigned long testMillis = 0;
 TestLog Serial;
+DebugSerial Debug;
 TwoWire Wire;
 static float testAngle = 18.0f;
 static unsigned long testRevolutions = 0;
@@ -100,7 +102,7 @@ int main() {
     cycle.update();
     assert(displayStatus == "NAPAKA: Motor se ne vrti!");
     assert(statusError);
-    assert(countMessages("!!! NAPAKA V CIKLU !!!") == 1);
+    assert(countMessages("[ERROR] [AutoCycle] NAPAKA: Motor se ne vrti!") == 1);
     assert(emergencyStops == 1);
     assert(resetButtonUpdates == 1);
 
@@ -127,7 +129,7 @@ int main() {
     cycle.update();
     assert(displayStatus == "Timeout: premik v start");
     assert(statusError);
-    assert(countMessages("!!! NAPAKA V CIKLU !!!") == 2);
+    assert(countMessages("[ERROR] [AutoCycle] Timeout: premik v start") == 1);
     assert(emergencyStops == 2);
     assert(resetButtonUpdates == 2);
 

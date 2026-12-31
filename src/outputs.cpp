@@ -1,4 +1,5 @@
 #include "outputs.h"
+#include <DebugSerial.h>
 #include "inputs.h"
 
 BrusOutputs::BrusOutputs() {
@@ -257,11 +258,11 @@ void BrusOutputs::moveKnifeIn() {
     
     // VARNOSTNO PREVERJANJE: Če sta obe stikali aktivirani, ne delaj ničesar (napaka)
     if (inputs->isKnifeIn() && inputs->isKnifeOut()) {
-        Serial.println("!!! NAPAKA: Obe končni stikali cilindra sta aktivirani! Ustavljam.");
         knifeCylinderError = true;
         knifeCylinderErrorMsg = "Napaka: Obe končni stikali aktivirani!";
         stopKnifeCylinder();
         knifePusherOn = false;
+        Debug.error("Cilinder: obe koncni stikali sta aktivni");
         return;
     }
     
@@ -293,11 +294,11 @@ void BrusOutputs::moveKnifeOut() {
     
     // VARNOSTNO PREVERJANJE: Če sta obe stikali aktivirani, ne delaj ničesar (napaka)
     if (inputs->isKnifeIn() && inputs->isKnifeOut()) {
-        Serial.println("!!! NAPAKA: Obe končni stikali cilindra sta aktivirani! Ustavljam.");
         knifeCylinderError = true;
         knifeCylinderErrorMsg = "Napaka: Obe končni stikali aktivirani!";
         stopKnifeCylinder();
         knifePusherOn = false;
+        Debug.error("Cilinder: obe koncni stikali sta aktivni");
         return;
     }
     
@@ -352,30 +353,23 @@ void BrusOutputs::update() {
             knifeCylinderError = true;
             if (knifeCylinderState == KNIFE_MOVING_IN) {
                 knifeCylinderErrorMsg = "Varnostni cas cilindra! (NOTER)";
- #if PRINT_DEBUG_ALARM               
-                Serial.println("!!! NAPAKA: Cilinder ni dosegel končnega položaja NOTER v 10s!");
-#endif
             } else {
                 knifeCylinderErrorMsg = "Varnostni cas cilindra! (VEN)";
-#if PRINT_DEBUG_ALARM               
-                Serial.println("!!! NAPAKA: Cilinder ni dosegel končnega položaja VEN v 10s!");
-#endif
             }
             stopKnifeCylinder();
             knifePusherOn = false;
+            Debug.error("Cilinder: %s", knifeCylinderErrorMsg.c_str());
             return;
         }
     }
     
     // VARNOSTNO PREVERJANJE: Če sta obe stikali aktivirani, ustavi
     if (inputs->isKnifeIn() && inputs->isKnifeOut()) {
-#if PRINT_DEBUG_ALARM
-        Serial.println("!!! NAPAKA: Obe končni stikali cilindra sta aktivirani! Ustavljam oscilacijo.");
-#endif
         knifeCylinderError = true;
         knifeCylinderErrorMsg = "Napaka: Obe končni stikali aktivirani!";
         stopKnifeCylinder();
         knifePusherOn = false;
+        Debug.error("Cilinder: obe koncni stikali sta aktivni");
         return;
     }
     

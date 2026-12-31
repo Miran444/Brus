@@ -101,29 +101,36 @@ vseh spremenjenih vhodov in njihove nove surove vrednosti (0 ali 1). Vhod
 brez preslikave je označen s številko bita. Izpis ne vključuje S45, ki je
 priključen neposredno na GPIO42.
 Stikala ne vplivajo na delovanje stroja ali opozorila na zaslonu; drugi
-diagnostični in varnostni izpisi ostanejo aktivni.
+diagnostični in varnostni izpisi ostanejo aktivni. `PRINT_DEBUG_ALARM`
+vklopi dodatni izpis ob klicu `emergencyStop()`, ne upravlja pa kategorij
+ERROR in WARNING.
 
-## Bluetooth: preizkus diagnostike
+## Bluetooth diagnostika
 
-Ta preizkus pošilja samo dve testni besedili, brez podatkov stroja.
-Obstoječi diagnostični izpisi ostanejo na Serial, ukazi in stikala
-`PRINT_DEBUG_*` pa se ne spremenijo. Ob neuspešni inicializaciji BLE se
-napaka izpiše na Serial, delovanje programa pa se nadaljuje.
+Dogodki ERROR in WARNING se izpišejo na Serial in pošljejo prek BLE.
+Telefonski filtri ne vplivajo na Serial ali delovanje stroja. Drugi
+obstoječi diagnostični izpisi ostanejo samo na Serial. Periodični testni
+sporočili sta odstranjeni. Ob neuspešni inicializaciji BLE se napaka
+izpiše na Serial, delovanje programa pa se nadaljuje.
 
 V aplikaciji Serial Bluetooth Terminal izberite Bluetooth LE in napravo
 `Brus Debug`. Uporabite profil Nordic UART (NUS) in pri pošiljanju ukazov
-nastavite zaključek vrstice LF ali CRLF. Po povezavi se približno vsako
-sekundo izpišeta testni sporočili kategorij INFO in SENSOR. Za preizkus
-filtriranja pošljite `INFO OFF`, `INFO ON`, `SENSOR OFF` ali `SENSOR ON`;
-`ALL OFF` in `ALL ON` izklopita oziroma vklopita vse kategorije. Ukaz
-`STATUS` prikaže filtre in števce, `HELP` pa seznam ukazov. Filtri se
-ob ponovnem zagonu ponastavijo na vklopljeno stanje.
+nastavite zaključek vrstice LF ali CRLF. Ukazi `ERROR OFF` in `ERROR ON`
+izklopijo oziroma vklopijo pošiljanje napak, `WARNING OFF` in `WARNING ON`
+pa opozoril. `ALL OFF` in `ALL ON` upravljata vse filtre. `STATUS` prikaže
+filtre in števce, `HELP` pa seznam ukazov. Ob zagonu sta kategoriji
+vklopljeni; filtri se ohranijo ob odklopu, ne pa ob ponovnem zagonu.
+
+ERROR vključuje varnostne ustavitve, napake cikla, cilindra in referenčnega
+hoda ter odsoten senzor ali magnet. WARNING vključuje zavrnitve zagona,
+dosežene meje pri ročnem gibanju, napačne nastavitve in komunikacijske
+težave Nextiona. Alarm se praviloma izpiše ob nastanku, ne stalno.
 
 BLE je namenjen samo diagnostiki. V tej preizkusni različici povezava ni
 avtenticirana ali šifrirana; ukazi ne upravljajo stroja. Sporočila pred
 povezavo se ne shranijo, ob polnem medpomnilniku pa se lahko izgubijo.
-Povezava in filtri še niso preverjeni na dejanskem stroju. Pred uporabo med
-delovanjem je treba izmeriti vpliv na odzivnost in varnostne funkcije.
+Pred uporabo med delovanjem je treba izmeriti vpliv izpisov in povezave na
+odzivnost in varnostne funkcije. Serial lahko pri izpisu blokira.
 
 ## Navodila za uporabo
 

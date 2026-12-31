@@ -64,6 +64,11 @@ int main() {
     assert(cmd.action==Action::Set && cmd.mask==ALL && cmd.on);
     assert(ls.pop(l) && parse(l.text).action==Action::Help);
     assert(ls.pop(l) && parse(l.text).action==Action::ResetStats);
+    feed(ls,"WARNING OFF\nERROR ON\n");
+    assert(ls.pop(l)); cmd=parse(l.text);
+    assert(cmd.action==Action::Set && cmd.mask==(1u<<WARNING) && !cmd.on);
+    assert(ls.pop(l)); cmd=parse(l.text);
+    assert(cmd.action==Action::Set && cmd.mask==(1u<<ERROR) && cmd.on);
     feed(ls,"ERROR MAYBE\nDEBUG ON EXTRA\n");
     assert(ls.pop(l) && parse(l.text).action==Action::Invalid);
     assert(ls.pop(l) && parse(l.text).action==Action::Invalid);

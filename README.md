@@ -103,6 +103,28 @@ priključen neposredno na GPIO42.
 Stikala ne vplivajo na delovanje stroja ali opozorila na zaslonu; drugi
 diagnostični in varnostni izpisi ostanejo aktivni.
 
+## Bluetooth: preizkus diagnostike
+
+Ta preizkus pošilja samo dve testni besedili, brez podatkov stroja.
+Obstoječi diagnostični izpisi ostanejo na Serial, ukazi in stikala
+`PRINT_DEBUG_*` pa se ne spremenijo. Ob neuspešni inicializaciji BLE se
+napaka izpiše na Serial, delovanje programa pa se nadaljuje.
+
+V aplikaciji Serial Bluetooth Terminal izberite Bluetooth LE in napravo
+`Brus Debug`. Uporabite profil Nordic UART (NUS) in pri pošiljanju ukazov
+nastavite zaključek vrstice LF ali CRLF. Po povezavi se približno vsako
+sekundo izpišeta testni sporočili kategorij INFO in SENSOR. Za preizkus
+filtriranja pošljite `INFO OFF`, `INFO ON`, `SENSOR OFF` ali `SENSOR ON`;
+`ALL OFF` in `ALL ON` izklopita oziroma vklopita vse kategorije. Ukaz
+`STATUS` prikaže filtre in števce, `HELP` pa seznam ukazov. Filtri se
+ob ponovnem zagonu ponastavijo na vklopljeno stanje.
+
+BLE je namenjen samo diagnostiki. V tej preizkusni različici povezava ni
+avtenticirana ali šifrirana; ukazi ne upravljajo stroja. Sporočila pred
+povezavo se ne shranijo, ob polnem medpomnilniku pa se lahko izgubijo.
+Povezava in filtri še niso preverjeni na dejanskem stroju. Pred uporabo med
+delovanjem je treba izmeriti vpliv na odzivnost in varnostne funkcije.
+
 ## Navodila za uporabo
 
 1. Odprite projekt v VS Code s PlatformIO

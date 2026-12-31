@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <DebugSerial.h>
 #include <Preferences.h>
 #include "inputs.h"
 #include "outputs.h"
@@ -16,6 +17,7 @@ NextionDisplay display;
 AutoCycle autoCycle(&inputs, &outputs, &angleSensor, &display);
 Preferences preferences;
 IdleDisplayTimer idleDisplayTimer;
+bool bleDebugReady = false;
 
 // Časovniki
 unsigned long lastPrintTime = 0;
@@ -211,8 +213,19 @@ bool checkPowerPresence() {
   return powerPresent;
 }
 
+void sendBluetoothTestMessages() {
+  if (!bleDebugReady || !Debug.subscribed()) return;
+
+  static unsigned long lastTestTime = 0;
+  const unsigned long now = millis();
+  if (now - lastTestTime < 1000UL) return;
+  lastTestTime = now;
+  Debug.info("Testno sporocilo INFO");
+  Debug.sensor("Testno sporocilo SENSOR");
+}
+
 /**
- * @brief Safe mode zanka - aktivna samo Serial komunikacija
+ * @brief Safe mode zanka - aktivna diagnostika, dokler ni napajanja
  * Program ostane tukaj dokler se napajanje iz usmernika ne pojavi
  */
 void safeModeLoop() {
@@ -221,13 +234,14 @@ void safeModeLoop() {
   Serial.println("========================================");
   Serial.println("OPOZORILO: Napajanje iz usmernika ni prisotno!");
   Serial.println("Periferne enote (display, vhodi, senzorji) ne delujejo.");
-  Serial.println("Program je v varnostnem načinu - aktivna samo Serial komunikacija.");
+  Serial.println("Program je v varnostnem nacinu - aktivna je diagnostika.");
   Serial.println("Čakam na napajanje iz usmernika...");
   Serial.println("========================================");
   
   while (!checkPowerPresence()) {
     // Feed watchdog
     yield();
+    sendBluetoothTestMessages();
     
     // Preveri napajanje vsake 0.5s
     static unsigned long lastCheck = 0;
@@ -562,7 +576,7 @@ void setup() {
   
   // Inicializacija izhodov (NAJPREJ - varno stanje)
   outputs.begin();
-  
+
   // Inicializacija vhodov (brez AS5600 - se nastavi kasneje)
   inputs.begin();
   
@@ -585,6 +599,12 @@ void setup() {
   
   // Inicializacija avtomatskega cikla
   autoCycle.begin();
+
+  Debug.enableSerial(false);
+  bleDebugReady = Debug.begin("Brus Debug");
+  if (!bleDebugReady) {
+    Serial.println("NAPAKA: Bluetooth diagnostike ni bilo mogoce inicializirati.");
+  }
   
   // ===== PREVERI PRISOTNOST NAPAJANJA =====
   checkPowerPresence();
@@ -1303,6 +1323,7 @@ void loop() {
   if (emergencyStopActive) {
     while (Serial.available()) Serial.read();
     display.update(currentMillis);
+    sendBluetoothTestMessages();
     return;
   }
   
@@ -1986,6 +2007,7 @@ void loop() {
 
   }
   
+  sendBluetoothTestMessages();
   delay(10); // Kratka zakasnitev za stabilnost
 }
 

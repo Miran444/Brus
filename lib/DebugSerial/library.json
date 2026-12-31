@@ -1,0 +1,8 @@
+{
+  "name": "DebugSerial",
+  "version": "1.0.0",
+  "description": "Best-effort Arduino Print mirror to USB Serial and BLE Nordic UART Service for ESP32-S3",
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"],
+  "dependencies": {"h2zero/NimBLE-Arduino": ">=2.3.0,<3.0.0"}
+}

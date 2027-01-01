@@ -579,6 +579,7 @@ void restoreEmergencyStopStatus() {
 
 void setup() {
 
+  neopixelWrite(RGB_BUILTIN, 0, 0, 24);
   // pauza za stabilizacijo sistema
   delay(1000);  // 1 sekunda za stabilizacijo sistema
   // Inicializacija Serial komunikacije
@@ -589,20 +590,24 @@ void setup() {
   Serial.println("  BRUS - KNECHT WEMA USK 200/E  ");
   Serial.println("  ESP32-S3 Kontroler v1.0       ");
   Serial.println("=================================");
+  neopixelWrite(RGB_BUILTIN, 0, 24, 24);
   
   // ===== POWER MONITORING - ADC inicializacija =====
   pinMode(POWER_SENSE_PIN, INPUT);
   analogReadResolution(12);  // 12-bit ADC (0-4095)
   Serial.println("Power monitoring inicializiran (GPIO1 - ADC1_0)");
+  neopixelWrite(RGB_BUILTIN, 24, 24, 24);
   
   // ===== INICIALIZACIJA KOMPONENT (VEDNO, NE GLEDE NA NAPAJANJE) =====
   // Te komponente morajo biti inicializirane pred safe mode loop-om
   
   // Inicializacija izhodov (NAJPREJ - varno stanje)
   outputs.begin();
+  neopixelWrite(RGB_BUILTIN, 0, 24, 0);
 
   // Inicializacija vhodov (brez AS5600 - se nastavi kasneje)
   inputs.begin();
+  neopixelWrite(RGB_BUILTIN, 24, 12, 0);
   
   // NAJPREJ naloži AS5600 DIR vrednost iz Preferences
   preferences.begin("brus", true); // Read-only mode
@@ -617,16 +622,19 @@ void setup() {
   // POMEMBNO: Počakaj da se AS5600 odzove na DIR spremembo
   // AS5600 potrebuje nekaj časa (~10ms) da spremeni smer števanja
   delay(20);
+  neopixelWrite(RGB_BUILTIN, 24, 0, 24);
   
   // Poveži inputs z outputs za kontrolo cilindra
   outputs.setInputs(&inputs);
   
   // Inicializacija avtomatskega cikla
   autoCycle.begin();
+  neopixelWrite(RGB_BUILTIN, 0, 24, 12);
 
   if (!Debug.begin("Brus Debug")) {
     Serial.println("NAPAKA: Bluetooth diagnostike ni bilo mogoce inicializirati.");
   }
+  neopixelWrite(RGB_BUILTIN, 24, 0, 0);
   
   // ===== PREVERI PRISOTNOST NAPAJANJA =====
   checkPowerPresence();
@@ -645,15 +653,18 @@ void setup() {
     // Če napajanje ni prisotno, pojdi v safe mode
     safeModeLoop();
   }
+  neopixelWrite(RGB_BUILTIN, 0, 0, 24);
 
   // Senzor inicializiraj šele, ko je njegovo napajanje prisotno.
   if (angleSensor.begin(&Wire)) {
     Serial.println("AS5600 senzor inicializiran");
   }
   inputs.setAngleEncoder(&angleSensor);
+  neopixelWrite(RGB_BUILTIN, 24, 12, 0);
   
   // ===== INICIALIZACIJA NEXTION DISPLAYA (normalno, s reset ukazom) =====
   display.begin();
+  neopixelWrite(RGB_BUILTIN, 0, 24, 0);
   
   // Registriraj callback funkcije
   display.onTouch(onNextionTouch);
@@ -661,6 +672,7 @@ void setup() {
   display.onString(onNextionString);
   display.onNumeric(onNextionNumeric);
   Serial.println("[MAIN] Nextion callbacks registered");
+  neopixelWrite(RGB_BUILTIN, 24, 0, 24);
   
   // Naloži shranjene kote iz NVS
   loadAnglesFromPreferences();
@@ -672,6 +684,7 @@ void setup() {
   // Serial.println("Začetna stran: pgModeOFF (page1)");
   
   Serial.println("Sistem pripravljen!");
+  neopixelWrite(RGB_BUILTIN, 0, 0, 0);
   // Serial.println("Intro stran prikazana - preklop na pgModeOFF čez 5s...");
   
   // SIMULATOR MODE: če AS5600 ni prisoten

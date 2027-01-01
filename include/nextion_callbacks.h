@@ -6,6 +6,7 @@
 #include "auto_cycle.h"
 #include "idle_display.h"
 #include "reference_run.h"
+#include "preferences_data.h"
 
 enum AngleSettingMode {
   ANGLE_IDLE = 0,
@@ -66,7 +67,6 @@ void setXFloatValue(const char* objName, float value);
 void updateAutoModeReadiness();
 void updatePage7AngleDisplay();
 void updateMagnetCalibrationDisplay(bool forceUpdate);
-void saveSpeedsToPreferences();
 void processSavedAngles();
 bool startAutoCycleFromRequest();
 

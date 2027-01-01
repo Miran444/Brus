@@ -380,8 +380,13 @@ bool startAutoCycleFromRequest() {
   }
 
   float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-  if (currentAngle < calibratedMinAngle || currentAngle > calibratedMaxAngle) {
-    showAutoWarning("Pozicioniraj vreteno med MIN in MAX!");
+  if (currentAngle < savedAngleStop || currentAngle > savedAngleStart) {
+    showAutoWarning("Kot izven delovnega obmocja");
+    if (currentPage == 3) {
+      display.setStatusError(true);
+      display.setButtonState("bStart", false);
+      lastBStartEnabled = false;
+    }
     return false;
   }
 
@@ -1882,41 +1887,43 @@ void updateAutoModeReadiness() {
   }
   
   bool ready = true;
+  bool angleOutOfRange = false;
   String status = "";
   
-  // Vrstni red in besedila naj ostanejo enaki kot v startAutoCycleFromRequest()
-  if (inputs.getS1Mode() != MODE_AUTO) {
-    ready = false;
-    status = "Preklopite stikalo S1 na AUTO!";
-  }
-  else if (outputs.isSpindleMoving()) {
-    ready = false;
-    status = "Pocakajte, da se vreteno ustavi!";
-  }
-  // Preveri kalibracijo (referenčni hod)
-  else if (!anglesCalibrated) {
-    ready = false;
-    status = "Najprej izvedite referencni hod!";
-  }
-  else if (!timesCalibrated) {
-    ready = false;
-    status = "Casi niso veljavni - ponovite ref. hod!";
-  }
-  // Preveri nastavljene kote
-  else if (!anglesConfigured) {
-    ready = false;
-    status = "Nastavite zacetni in koncni kot!";
-  }
-  else {
-    // Preveri trenutni kot
+  if (anglesCalibrated && anglesConfigured) {
     float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-    if (currentAngle < calibratedMinAngle || currentAngle > calibratedMaxAngle) {
+    if (currentAngle < savedAngleStop || currentAngle > savedAngleStart) {
       ready = false;
-      status = "Pozicioniraj vreteno med MIN in MAX!";
+      angleOutOfRange = true;
+      status = "Kot izven delovnega obmocja";
     }
-    
-    // Preveri število ciklov
-    if (ready) {
+  }
+
+  if (ready) {
+    if (inputs.getS1Mode() != MODE_AUTO) {
+      ready = false;
+      status = "Preklopite stikalo S1 na AUTO!";
+    }
+    else if (outputs.isSpindleMoving()) {
+      ready = false;
+      status = "Pocakajte, da se vreteno ustavi!";
+    }
+    // Preveri kalibracijo (referenčni hod)
+    else if (!anglesCalibrated) {
+      ready = false;
+      status = "Najprej izvedite referencni hod!";
+    }
+    else if (!timesCalibrated) {
+      ready = false;
+      status = "Casi niso veljavni - ponovite ref. hod!";
+    }
+    // Preveri nastavljene kote
+    else if (!anglesConfigured) {
+      ready = false;
+      status = "Nastavite zacetni in koncni kot!";
+    }
+    else {
+      // Preveri število ciklov
       S2Cycles cycles = inputs.getS2Cycles();
       if (cycles == CYCLES_NONE) {
         ready = false;
@@ -1934,6 +1941,7 @@ void updateAutoModeReadiness() {
   }
   if (lastStatusPg3 != status) {
     if (!ready) Debug.warning("[AUTO] %s", status.c_str());
+    display.setStatusError(angleOutOfRange);
     display.setText("tStatus_pg3", status.c_str());
     lastStatusPg3 = status;
   }

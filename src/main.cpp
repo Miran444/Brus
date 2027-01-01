@@ -163,12 +163,20 @@ uint32_t refRevolutions = 0;
 uint32_t lastRevCount = 0;
 #define ANGLE_TOLERANCE 0.5  // Toleranca 0.5° od S43/S46 stikal
 
+/**
+ * @brief Preveri, ali je referenčni hod trenutno aktiven.
+ * @return true, če je eden od faz referenčnega hoda aktiven.
+ */
 bool isReferenceRunActive() {
   return refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
          refState == REF_FIND_MAX || refState == REF_RETURN_WAIT ||
          refState == REF_RETURN_MAX;
 }
 
+/**
+ * @brief Preveri veljavnost izmerjenih časov referenčnega hoda.
+ * @return true, če so časi in linearna ocena veljavni.
+ */
 bool areReferenceTimesValid() {
   return elapsedTime50 > 0.0 && elapsedTime100 > 0.0 && elapsedTime_ref > 0.0 &&
          elapsedTime100 < elapsedTime50;
@@ -199,6 +207,9 @@ bool checkPowerPresence() {
   return powerPresent;
 }
 
+/**
+ * @brief Preveri stanje AS5600 magneta in ob spremembi izpiše opozorilo.
+ */
 void reportMagnetStatus() {
   enum MagnetCondition { SENSOR_ABSENT, MAGNET_OK, MAGNET_MISSING, MAGNET_STRONG, MAGNET_WEAK };
   static MagnetCondition previous = SENSOR_ABSENT;
@@ -318,6 +329,10 @@ void updateAutoModeReadiness();
 void setXFloatValue(const char* objName, float value);
 void resetXFloatCache();  // Resetira cache ob spremembi strani
 
+/**
+ * @brief Prikaže opozorilo in ga po potrebi zapiše v dnevnik.
+ * @param message Besedilo opozorila za prikaz in dnevnik.
+ */
 void showAutoWarning(const char* message) {
   Debug.warning("[START_CYCLE] %s", message);
   if (currentPage == 3) {
@@ -326,6 +341,10 @@ void showAutoWarning(const char* message) {
   }
 }
 
+/**
+ * @brief Izvede preverjanje pogojev in zažene avtomatski cikel.
+ * @return true, če je cikel uspešno zagnan.
+ */
 bool startAutoCycleFromRequest() {
   if (isReferenceRunActive()) {
     showAutoWarning("Zagon zavrnjen: poteka referencni hod!");
@@ -415,6 +434,9 @@ bool startAutoCycleFromRequest() {
   return true;
 }
 
+/**
+ * @brief Prikaže stanje nujno ustavljenega sistema na zaslonu.
+ */
 void showEmergencyStopStatus() {
   const char* statusObject = nullptr;
   switch (currentPage) {
@@ -442,6 +464,9 @@ void showEmergencyStopStatus() {
   display.setText(statusObject, "POZOR - EMERGENCY STOP");
 }
 
+/**
+ * @brief Obnovi in posodobi prikaz stanja po nujni ustavitvi.
+ */
 void restoreEmergencyStopStatus() {
   if (emergencyStopPageFallback) {
     const char* page1Status = !anglesCalibrated
@@ -518,6 +543,9 @@ void restoreEmergencyStopStatus() {
   }
 }
 
+/**
+ * @brief Inicializira napravo, periferne enote in shranjene nastavitve.
+ */
 void setup() {
 
   neopixelWrite(RGB_BUILTIN, 0, 0, 24);
@@ -645,6 +673,9 @@ void setup() {
   Serial.println();
 }
 
+/**
+ * @brief Izvede glavno periodično zanko upravljanja sistema.
+ */
 void loop() {
   unsigned long currentMillis = millis();
   
@@ -1437,6 +1468,11 @@ void loop() {
 }
 
 // Pretvori hitrost iz procenta (50-100%) v PWM vrednost (128-255)
+/**
+ * @brief Pretvori odstotek hitrosti vretena v PWM vrednost.
+ * @param percent Hitrost med 50 % in 100 %.
+ * @return 8-bitna PWM vrednost med 128 in 255.
+ */
 uint8_t speedToPWM(uint8_t percent) {
   if (percent < 50) percent = 50;
   if (percent > 100) percent = 100;
@@ -1448,6 +1484,11 @@ uint8_t speedToPWM(uint8_t percent) {
   return pwm;
 }
 
+/**
+ * @brief Nastavi Xfloat vrednost na Nextion zaslonu, če se je vrednost spremenila.
+ * @param objName Ime Nextion objekta.
+ * @param value Vrednost, ki se izpiše kot desetinka.
+ */
 void setXFloatValue(const char* objName, float value) {
   // Helper funkcija za pošiljanje xFloat vrednosti z avtomatskim nastavitvijo vvs0
   // vvs0 določa število številk pred decimalno vejico, da se izognemo vodilnim ničlam
@@ -1521,6 +1562,9 @@ void setXFloatValue(const char* objName, float value) {
 #endif
 }
 
+/**
+ * @brief Ponastavi predpomnilnike vrednosti Xfloat polj zaslona.
+ */
 void resetXFloatCache() {
   // Resetira cache za xFloat objekte - uporablja se ob spremembi strani
   // da se vrednosti ponovno pošljejo tudi če so enake kot prej
@@ -1536,6 +1580,11 @@ void resetXFloatCache() {
 #endif
 }
 
+/**
+ * @brief Nastavi številčno polje in nastavi ustrezno dolžino prikaza.
+ * @param objName Ime Nextion objekta.
+ * @param value Cela vrednost za prikaz.
+ */
 void setNumberWithLength(const char* objName, int32_t value) {
   // Helper funkcija za pošiljanje Number vrednosti z avtomatskim nastavitvijo lenth atributa
   // lenth določa število cifer za prikaz (podobno kot vvs0 pri xFloat)
@@ -1619,6 +1668,10 @@ void setNumberWithLength(const char* objName, int32_t value) {
  * - tAGC: AGC vrednost (0-128)
  * - jAGC: Progress bar (0-100, pretvorjeno iz AGC 0-128)
  * - tMagStatus: Status magneta (OPTIMAL/PREMOČEN/PREŠIBEK/NI ZAZNAN)
+ */
+/**
+ * @brief Posodobi prikaz kalibracije magneta AS5600.
+ * @param forceUpdate true pomeni prisilno ponovno posodobitev prikaza.
  */
 void updateMagnetCalibrationDisplay(bool forceUpdate) {
   // Cache za prikaze - pošiljaj samo ob spremembi
@@ -1706,6 +1759,9 @@ void updateMagnetCalibrationDisplay(bool forceUpdate) {
   
 }
 
+/**
+ * @brief Validira, shrani in aktivira shranjena začetna in končna kota.
+ */
 void processSavedAngles() {
   // Obdelaj prejete kote iz ID5 in ID6
   float start = receivedID6 / 10.0;  // ID6 = xStartAngle
@@ -1769,6 +1825,9 @@ void processSavedAngles() {
   }
 }
 
+/**
+ * @brief Posodobi polja zaslona za nastavitev začetnega in končnega kota.
+ */
 void updatePage7AngleDisplay() {
   // Posodobi prikaz kotov na page7 (pgAngle)
   // xStartAngle (id=6), xStopAngle (id=5) - Xfloat format z avtomatskim vvs0
@@ -1776,6 +1835,9 @@ void updatePage7AngleDisplay() {
   setXFloatValue("xStopAngle", tempAngleStop);
 }
 
+/**
+ * @brief Posodobi tekst gumba za nastavitev kotov glede na trenutno fazo.
+ */
 void updateBNastaviKoteText() {
   if (angleSettingMode == ANGLE_IDLE) {
     display.setText("bNastaviKote", "Nastavi");
@@ -1786,6 +1848,9 @@ void updateBNastaviKoteText() {
   }
 }
 
+/**
+ * @brief Preveri pogoje avtomatskega načina in posodobi status ter gumb.
+ */
 void updateAutoModeReadiness() {
   // Preveri ali so vsi pogoji za avtomatski cikel izpolnjeni
   // in posodobi gumb bStart in status na page3 (pgModeAUTO)

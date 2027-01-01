@@ -2,6 +2,9 @@
 #include <DebugSerial.h>
 #include "inputs.h"
 
+/**
+ * @brief Izvede funkcijo BrusOutputs.
+ */
 BrusOutputs::BrusOutputs() {
     grindingMotorOn = false;
     knifePusherOn = false;
@@ -28,6 +31,9 @@ BrusOutputs::BrusOutputs() {
     inputs = nullptr;
 }
 
+/**
+ * @brief Izvede funkcijo begin.
+ */
 void BrusOutputs::begin() {
     // Inicializacija digitalnih izhodov za releje
     pinMode(OUT_MOTOR_KAMEN, OUTPUT);
@@ -48,6 +54,9 @@ void BrusOutputs::begin() {
     Serial.println("BrusOutputs inicializiran - vsi izhodi v varnem stanju");
 }
 
+/**
+ * @brief Izvede funkcijo setupPWM.
+ */
 void BrusOutputs::setupPWM() {
     // Konfiguracija LEDC PWM za ESP32-S3
     ledcSetup(PWM_CHANNEL_SPINDLE, PWM_FREQUENCY, PWM_RESOLUTION);
@@ -55,6 +64,9 @@ void BrusOutputs::setupPWM() {
     ledcWrite(PWM_CHANNEL_SPINDLE, 0);  // Start z 0 PWM
 }
 
+/**
+ * @brief Izvede funkcijo updateSpeedControlSignal.
+ */
 void BrusOutputs::updateSpeedControlSignal() {
     if (spindleSpeed == 0) {
         digitalWrite(OUT_SPEED_CONTROL, LOW);
@@ -93,6 +105,11 @@ void BrusOutputs::updateSpeedControlSignal() {
 }
 
 // ===== KONTROLA RELEJEV =====
+/**
+ * @brief Izvede funkcijo setGrindingMotor.
+ * 
+@param state Vhodni parameter funkcije setGrindingMotor.
+ */
 void BrusOutputs::setGrindingMotor(bool state) {
     grindingMotorOn = state;
     digitalWrite(OUT_MOTOR_KAMEN, state ? HIGH : LOW);
@@ -110,6 +127,11 @@ void BrusOutputs::setGrindingMotor(bool state) {
 }
 
 
+/**
+ * @brief Izvede funkcijo setWaterPump.
+ * 
+@param state Vhodni parameter funkcije setWaterPump.
+ */
 void BrusOutputs::setWaterPump(bool state) {
     waterPumpOn = state;
     // Črpalka nima več fizičnega izhoda - odstranjena iz hardware-a
@@ -124,6 +146,11 @@ void BrusOutputs::setWaterPump(bool state) {
 }
 
 // ===== KONTROLA MOTORJA VRETENA =====
+/**
+ * @brief Izvede funkcijo setSpindleSpeed.
+ * 
+@param speed Vhodni parameter funkcije setSpindleSpeed.
+ */
 void BrusOutputs::setSpindleSpeed(uint8_t speed) {
     if (speed != spindleTargetSpeed) {
         spindleTargetSpeed = speed;
@@ -135,6 +162,11 @@ void BrusOutputs::setSpindleSpeed(uint8_t speed) {
     updateSpeedControlSignal();
 }
 
+/**
+ * @brief Izvede funkcijo setSpindleDirection.
+ * 
+@param dir Vhodni parameter funkcije setSpindleDirection.
+ */
 void BrusOutputs::setSpindleDirection(SpindleDirection dir) {
     if (dir != spindleTargetDir) {
         spindleTargetDir = dir;
@@ -147,6 +179,9 @@ void BrusOutputs::setSpindleDirection(SpindleDirection dir) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo updateSpindleSpeed.
+ */
 void BrusOutputs::updateSpindleSpeed() {
     const uint32_t now = millis();
     if (spindleSpeed == 0 && spindleDir != spindleTargetDir) {
@@ -175,6 +210,11 @@ void BrusOutputs::updateSpindleSpeed() {
     spindleMoving = spindleCommandMoving || spindleSpeed > 0;
 }
 
+/**
+ * @brief Izvede funkcijo moveSpindleUp.
+ * 
+@param speed Vhodni parameter funkcije moveSpindleUp.
+ */
 void BrusOutputs::moveSpindleUp(uint8_t speed) {
     spindleCommandMoving = true;
     setSpindleDirection(SPINDLE_UP);
@@ -191,6 +231,11 @@ void BrusOutputs::moveSpindleUp(uint8_t speed) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo moveSpindleDown.
+ * 
+@param speed Vhodni parameter funkcije moveSpindleDown.
+ */
 void BrusOutputs::moveSpindleDown(uint8_t speed) {
     spindleCommandMoving = true;
     setSpindleDirection(SPINDLE_DOWN);
@@ -207,6 +252,9 @@ void BrusOutputs::moveSpindleDown(uint8_t speed) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo stopSpindle.
+ */
 void BrusOutputs::stopSpindle() {
     spindleCommandMoving = false;
     spindleTargetSpeed = 0;
@@ -227,12 +275,20 @@ void BrusOutputs::stopSpindle() {
     }
 }
 
+/**
+ * @brief Izvede funkcijo slowStopSpindle.
+ */
 void BrusOutputs::slowStopSpindle() {
     setSpindleSpeed(0);
 }
 
 // ===== KONTROLA CILINDRA NOŽA =====
 
+/**
+ * @brief Izvede funkcijo setKnifePusher.
+ * 
+@param state Vhodni parameter funkcije setKnifePusher.
+ */
 void BrusOutputs::setKnifePusher(bool state) {
     knifePusherOn = state;
     
@@ -253,6 +309,9 @@ void BrusOutputs::setKnifePusher(bool state) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo moveKnifeIn.
+ */
 void BrusOutputs::moveKnifeIn() {
     if (!inputs) return;
     
@@ -289,6 +348,9 @@ void BrusOutputs::moveKnifeIn() {
 #endif
 }
 
+/**
+ * @brief Izvede funkcijo moveKnifeOut.
+ */
 void BrusOutputs::moveKnifeOut() {
     if (!inputs) return;
     
@@ -325,6 +387,9 @@ void BrusOutputs::moveKnifeOut() {
 #endif
 }
 
+/**
+ * @brief Izvede funkcijo stopKnifeCylinder.
+ */
 void BrusOutputs::stopKnifeCylinder() {
     digitalWrite(OUT_VENTIL_NOZ_IN, LOW);
     digitalWrite(OUT_VENTIL_NOZ_OUT, LOW);
@@ -335,6 +400,9 @@ void BrusOutputs::stopKnifeCylinder() {
 #endif
 }
 
+/**
+ * @brief Izvede funkcijo update.
+ */
 void BrusOutputs::update() {
     updateSpindleSpeed();
     updateSpeedControlSignal();
@@ -411,6 +479,9 @@ void BrusOutputs::update() {
 }
 
 // ===== VARNOST =====
+/**
+ * @brief Izvede funkcijo emergencyStop.
+ */
 void BrusOutputs::emergencyStop() {
 #if PRINT_DEBUG_ALARM
     Serial.println("!!! EMERGENCY STOP !!!");
@@ -422,6 +493,9 @@ void BrusOutputs::emergencyStop() {
     stopSpindle();
 }
 
+/**
+ * @brief Izvede funkcijo safeState.
+ */
 void BrusOutputs::safeState() {
     // Varno začetno stanje ob zagonu
     digitalWrite(OUT_MOTOR_KAMEN, LOW);
@@ -456,6 +530,9 @@ void BrusOutputs::safeState() {
 }
 
 // ===== DEBUG =====
+/**
+ * @brief Izvede funkcijo printOutputState.
+ */
 void BrusOutputs::printOutputState() {
     Serial.println("--- STANJE IZHODOV ---");
     Serial.print("Motor kamna: ");

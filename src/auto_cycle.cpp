@@ -2,6 +2,17 @@
 #include "nextion.h"
 #include <DebugSerial.h>
 
+/**
+ * @brief Izvede funkcijo AutoCycle.
+ * 
+@param inp Vhodni parameter funkcije AutoCycle.
+ * 
+@param out Vhodni parameter funkcije AutoCycle.
+ * 
+@param sensor Vhodni parameter funkcije AutoCycle.
+ * 
+@param disp Vhodni parameter funkcije AutoCycle.
+ */
 AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionDisplay* disp) {
     inputs = inp;
     outputs = out;
@@ -94,17 +105,32 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
 }
 
 // Helper funkcija za pretvorbo hitrosti iz % v PWM
+/**
+ * @brief Izvede funkcijo speedToPWM.
+ * 
+@param percent Vhodni parameter funkcije speedToPWM.
+ * 
+@return Rezultat izvajanja funkcije speedToPWM.
+ */
 uint8_t AutoCycle::speedToPWM(uint8_t percent) {
     if (percent < 50) percent = 50;
     if (percent > 100) percent = 100;
     return 128 + ((percent - 50) * 127) / 50;
 }
 
+/**
+ * @brief Izvede funkcijo begin.
+ */
 void AutoCycle::begin() {
     reset();
     Serial.println("AutoCycle inicializiran");
 }
 
+/**
+ * @brief Izvede funkcijo enterState.
+ * 
+@param newState Vhodni parameter funkcije enterState.
+ */
 void AutoCycle::enterState(CycleState newState) {
     state = newState;
     stateStartTime = millis();
@@ -126,6 +152,11 @@ void AutoCycle::enterState(CycleState newState) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo motorStalled.
+ * 
+@return Rezultat izvajanja funkcije motorStalled.
+ */
 bool AutoCycle::motorStalled() {
     unsigned long revs = inputs->getRevolutions();
     if (revs != lastPulseCount) {
@@ -141,6 +172,9 @@ bool AutoCycle::motorStalled() {
     return millis() - lastPulseTime > SPINDLE_PULSE_TIMEOUT_MS;
 }
 
+/**
+ * @brief Izvede funkcijo checkStopping.
+ */
 void AutoCycle::checkStopping() {
     if (softStopPending && outputs->isSpindleSlowingToStop()) {
         float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
@@ -153,6 +187,9 @@ void AutoCycle::checkStopping() {
     }
 }
 
+/**
+ * @brief Izvede funkcijo update.
+ */
 void AutoCycle::update() {
     checkStopping();
     if (state != CYCLE_IDLE && state != CYCLE_ERROR) {
@@ -197,12 +234,18 @@ void AutoCycle::update() {
 }
 
 // ===== STATE: IDLE =====
+/**
+ * @brief Izvede funkcijo processStateIdle.
+ */
 void AutoCycle::processStateIdle() {
     // Čaka na start ukaz
     // (začne se preko start() funkcije)
 }
 
 // ===== STATE: CHECK_KNIFE =====
+/**
+ * @brief Izvede funkcijo processStateCheckKnife.
+ */
 void AutoCycle::processStateCheckKnife() {
     // Preveri ali je nož montiran in naslonjen na brusni kamen
     float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
@@ -235,6 +278,9 @@ void AutoCycle::processStateCheckKnife() {
 }
 
 // ===== STATE: MOVE_TO_START =====
+/**
+ * @brief Izvede funkcijo processStateMoveToStart.
+ */
 void AutoCycle::processStateMoveToStart() {
     float currentAngle = angleSensor->getCalibratedAngle(angleOffset);
     
@@ -286,6 +332,9 @@ void AutoCycle::processStateMoveToStart() {
 }
 
 // ===== STATE: STARTING =====
+/**
+ * @brief Izvede funkcijo processStateStarting.
+ */
 void AutoCycle::processStateStarting() {
     // Prvi entry - vklopi ventil noža (samo enkrat)
     static bool firstEntry = true;
@@ -314,6 +363,9 @@ void AutoCycle::processStateStarting() {
 }
 
 // ===== STATE: DOWN =====
+/**
+ * @brief Izvede funkcijo processStateDown.
+ */
 void AutoCycle::processStateDown() {
     // PREVERI NAPAKO CILINDRA - ustavi cikel ob napaki
     if (outputs->hasKnifeCylinderError()) {
@@ -454,6 +506,9 @@ void AutoCycle::processStateDown() {
 }
 
 // ===== STATE: UP =====
+/**
+ * @brief Izvede funkcijo processStateUp.
+ */
 void AutoCycle::processStateUp() {
     // PREVERI NAPAKO CILINDRA - ustavi cikel ob napaki
     if (outputs->hasKnifeCylinderError()) {
@@ -607,6 +662,9 @@ void AutoCycle::processStateUp() {
 }
 
 // ===== STATE: COMPLETE =====
+/**
+ * @brief Izvede funkcijo processStateComplete.
+ */
 void AutoCycle::processStateComplete() {
     // Cikel končan - izklop izhodov
     outputs->setGrindingMotor(false);
@@ -628,6 +686,11 @@ void AutoCycle::processStateComplete() {
 }
 
 // ===== STATE: ERROR =====
+/**
+ * @brief Izvede funkcijo processStateError.
+ * 
+@param outputsAlreadyStopped Vhodni parameter funkcije processStateError.
+ */
 void AutoCycle::processStateError(bool outputsAlreadyStopped) {
     // Napaka - emergency stop
     if (errorEntryPending) {
@@ -662,6 +725,11 @@ void AutoCycle::processStateError(bool outputsAlreadyStopped) {
 // Stara verzija start(uint8_t) je odstranjena - nova verzija je na začetku datoteke (linija 16)
 // startContinuous() je odstranjen - uporabi start(0, ...) za neprekinjeni cikel
 
+/**
+ * @brief Izvede funkcijo stop.
+ * 
+@param slowly Vhodni parameter funkcije stop.
+ */
 void AutoCycle::stop(bool slowly) {
     Serial.println("Ustavitev avtomatskega cikla");
     
@@ -679,6 +747,9 @@ void AutoCycle::stop(bool slowly) {
     enterState(CYCLE_IDLE);
 }
 
+/**
+ * @brief Izvede funkcijo reset.
+ */
 void AutoCycle::reset() {
     if (errorOccurred) {
         display->setStatusError(false);
@@ -698,6 +769,9 @@ void AutoCycle::reset() {
 }
 
 // ===== DEBUG =====
+/**
+ * @brief Izvede funkcijo printStatus.
+ */
 void AutoCycle::printStatus() {
     Serial.print("Cycle State: ");
     switch(state) {

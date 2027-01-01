@@ -1,6 +1,9 @@
 #include "as5600.h"
 #include <DebugSerial.h>
 
+/**
+ * @brief Konstruktor inicializira privzete vrednosti AS5600 senzorja.
+ */
 AS5600::AS5600() {
     wire = nullptr;
     i2cAddress = AS5600_ADDRESS;
@@ -14,6 +17,11 @@ AS5600::AS5600() {
     simulatedAngle = 45.0;  // Default simulirana vrednost
 }
 
+/**
+ * @brief Inicializira I2C senzor AS5600.
+ * @param i2c Kazalec na I2C vodilo.
+ * @return true, če je senzor najden in uspešno inicializiran.
+ */
 bool AS5600::begin(TwoWire* i2c) {
     wire = i2c;
     
@@ -37,6 +45,11 @@ bool AS5600::begin(TwoWire* i2c) {
     }
 }
 
+/**
+ * @brief Prebere 8-bitno vrednost iz registra senzorja.
+ * @param reg Naslov registra.
+ * @return Prebrana vrednost registra.
+ */
 uint8_t AS5600::readRegister8(uint8_t reg) {
     wire->beginTransmission(i2cAddress);
     wire->write(reg);
@@ -49,6 +62,12 @@ uint8_t AS5600::readRegister8(uint8_t reg) {
     return 0;
 }
 
+/**
+ * @brief Prebere 16-bitno vrednost iz para registrskih adres.
+ * @param regH Adresa višjega bajta.
+ * @param regL Adresa nižjega bajta.
+ * @return Prebrana 16-bitna vrednost ali 0 ob napaki.
+ */
 uint16_t AS5600::readRegister16(uint8_t regH, uint8_t regL) {
     // POMEMBNO: Preberi oba byte-a v ENI I2C transakciji!
     // Če preberemo v dveh ločenih transakcijah, se lahko register posodobi vmes
@@ -58,6 +77,12 @@ uint16_t AS5600::readRegister16(uint8_t regH, uint8_t regL) {
     return tryReadRegister16(regH, value) ? value : 0;
 }
 
+/**
+ * @brief Poskuša prebrati 16-bitno vrednost z eno I2C transakcijo.
+ * @param regH Adresa začetnega registra.
+ * @param value Referenca za shranjen prebran rezultat.
+ * @return true, če je bil prebir uspešen.
+ */
 bool AS5600::tryReadRegister16(uint8_t regH, uint16_t& value) {
     wire->beginTransmission(i2cAddress);
     wire->write(regH);  // Nastavi naslov na HIGH byte
@@ -75,10 +100,17 @@ bool AS5600::tryReadRegister16(uint8_t regH, uint16_t& value) {
     return false;
 }
 
+/**
+ * @brief Prebere surovi 12-bitni kot iz AS5600 registra.
+ * @return Surova vrednost kota.
+ */
 uint16_t AS5600::readRawAngle() {
     return readRegister16(AS5600_RAW_ANGLE_H, AS5600_RAW_ANGLE_L);
 }
 
+/**
+ * @brief Posodobi trenutni kot in stanje magneta senzorja.
+ */
 void AS5600::update() {
     if (!sensorPresent) {
         // Simulator mode - uporabi simuliran kot
@@ -131,10 +163,19 @@ void AS5600::update() {
 // Opomba: calibrateZero() in setAngleOffset() so odstranjene.
 // Offset se sedaj upravlja eksterno (as5600AngleOffset v main.cpp)
 
+/**
+ * @brief Vrne zadnji posodobljeni surovi kot.
+ * @return Kot v stopinjah v območju 0–360°.
+ */
 float AS5600::getAngle() {
     return currentAngle;
 }
 
+/**
+ * @brief Izračuna kalibriran kot z upoštevanjem podanega offseta.
+ * @param offset Offset kota v stopinjah.
+ * @return Normaliziran kalibriran kot.
+ */
 float AS5600::getCalibratedAngle(float offset) {
     // Izračuna kalibriran kot z upoštevanjem offseta
     float calibrated = currentAngle - offset;
@@ -149,6 +190,12 @@ float AS5600::getCalibratedAngle(float offset) {
     return calibrated;
 }
 
+/**
+ * @brief Neposredno prebere in potrdi kalibriran kot iz senzorja.
+ * @param offset Offset kota v stopinjah.
+ * @param angle Referenca za shranjen izračunan kot.
+ * @return true, če je odčitek veljaven.
+ */
 bool AS5600::readCalibratedAngle(float offset, float& angle) {
     if (!sensorPresent || !wire || !(getMagnetStatus() & 0x20)) return false;
 
@@ -169,25 +216,45 @@ bool AS5600::readCalibratedAngle(float offset, float& angle) {
 //     return tiltDetected;
 // }
 
+/**
+ * @brief Preveri, ali je magnet zaznan.
+ * @return true, če je status magneta veljaven.
+ */
 bool AS5600::isMagnetDetected() {
     // Status register: bit 5 = MD (magnet detected)
     return (magnetStatus & 0x20) != 0;
 }
 
+/**
+ * @brief Prebere moč magnetnega signala.
+ * @return 16-bitna vrednost magnitude.
+ */
 uint16_t AS5600::getMagnetStrength() {
     return readRegister16(AS5600_MAGNITUDE_H, AS5600_MAGNITUDE_L);
 }
 
+/**
+ * @brief Prebere vrednost avtomatskega ojačanja.
+ * @return AGC vrednost ali 0, če senzor ni prisoten.
+ */
 uint8_t AS5600::getAGC() {
     if (!sensorPresent) return 0;
     return readRegister8(AS5600_AGC);
 }
 
+/**
+ * @brief Prebere svež statusni register magneta.
+ * @return Statusni bajt ali 0, če senzor ni prisoten.
+ */
 uint8_t AS5600::getMagnetStatus() {
     if (!sensorPresent) return 0;
     return readRegister8(AS5600_STATUS);
 }
 
+/**
+ * @brief Preveri, ali je magnet zaznan z optimalno razdaljo.
+ * @return true, če je magnet prisoten in je AGC v dovoljenem območju.
+ */
 bool AS5600::isMagnetOptimal() {
     if (!sensorPresent) return false;
     
@@ -202,6 +269,9 @@ bool AS5600::isMagnetOptimal() {
     return (agc >= 48 && agc <= 80);
 }
 
+/**
+ * @brief Izpiše stanje senzorja, magneta, AGC in surovega kota.
+ */
 void AS5600::printStatus() {
     Serial.println("--- AS5600 STATUS ---");
     Serial.print("Prisoten: ");

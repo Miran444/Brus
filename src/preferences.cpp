@@ -4,6 +4,9 @@
 #include "preferences_data.h"
 #include "reference_run.h"
 
+/**
+ * @brief Izvede funkcijo loadDataFromPreferences.
+ */
 void loadDataFromPreferences() {
   preferences.begin("brus", true); // Read-only mode
   
@@ -109,6 +112,9 @@ void loadDataFromPreferences() {
   }
 }
 
+/**
+ * @brief Izvede funkcijo saveAnglesToPreferences.
+ */
 void saveAnglesToPreferences() {
   preferences.begin("brus", false); // Read-write mode
   
@@ -120,6 +126,9 @@ void saveAnglesToPreferences() {
   Serial.println("Koti shranjeni v NVS (Non-Volatile Storage)");
 }
 
+/**
+ * @brief Izvede funkcijo clearAnglesFromPreferences.
+ */
 void clearAnglesFromPreferences() {
   preferences.begin("brus", false); // Read-write mode
   
@@ -130,6 +139,9 @@ void clearAnglesFromPreferences() {
   Serial.println("Vsi shranjeni podatki izbrisani iz NVS");
 }
 
+/**
+ * @brief Izvede funkcijo saveSpeedsToPreferences.
+ */
 void saveSpeedsToPreferences() {
   preferences.begin("brus", false); // Read-write mode
   

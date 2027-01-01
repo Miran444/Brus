@@ -11,6 +11,15 @@
 #include "config.h"
 
 // ===== NEXTION CALLBACK FUNKCIJE =====
+/**
+ * @brief Izvede funkcijo onNextionTouch.
+ * 
+@param pageId Vhodni parameter funkcije onNextionTouch.
+ * 
+@param componentId Vhodni parameter funkcije onNextionTouch.
+ * 
+@param isPress Vhodni parameter funkcije onNextionTouch.
+ */
 void onNextionTouch(uint8_t pageId, uint8_t componentId, bool isPress) {
   if (currentPage == 1) {
     idleDisplayTimer.reset();
@@ -26,14 +35,29 @@ void onNextionTouch(uint8_t pageId, uint8_t componentId, bool isPress) {
   }
 }
 
+/**
+ * @brief Izvede funkcijo onNextionPageChange.
+ * 
+@param pageId Vhodni parameter funkcije onNextionPageChange.
+ */
 void onNextionPageChange(uint8_t pageId) {
   handlePageChange(pageId);
 }
 
+/**
+ * @brief Izvede funkcijo onNextionString.
+ * 
+@param data Vhodni parameter funkcije onNextionString.
+ */
 void onNextionString(const String& data) {
   handleStringData(data);
 }
 
+/**
+ * @brief Izvede funkcijo onNextionNumeric.
+ * 
+@param value Vhodni parameter funkcije onNextionNumeric.
+ */
 void onNextionNumeric(int32_t value) {
   Serial.print("[NEXTION] Numeric value: ");
   Serial.println(value);
@@ -41,6 +65,11 @@ void onNextionNumeric(int32_t value) {
 
 
 // ===== OBDELAVA NEXTION STRING EVENTS =====
+/**
+ * @brief Izvede funkcijo handleStringData.
+ * 
+@param data Vhodni parameter funkcije handleStringData.
+ */
 void handleStringData(const String& data) {
   if (data.length() == 0) return;
   
@@ -205,6 +234,11 @@ void handleStringData(const String& data) {
 }
 
 
+/**
+ * @brief Izvede funkcijo handleTouchPress.
+ * 
+@param componentId Vhodni parameter funkcije handleTouchPress.
+ */
 void handleTouchPress(uint8_t componentId) {
   Serial.print("Touch Press: ");
   Serial.println(componentId);
@@ -530,6 +564,11 @@ void handleTouchPress(uint8_t componentId) {
 }
 
 
+/**
+ * @brief Izvede funkcijo handleTouchRelease.
+ * 
+@param componentId Vhodni parameter funkcije handleTouchRelease.
+ */
 void handleTouchRelease(uint8_t componentId) {
   Serial.print("Touch Release: ");
   Serial.println(componentId);
@@ -566,6 +605,11 @@ void handleTouchRelease(uint8_t componentId) {
 
 
 // ===== PAGE CHANGE HANDLER =====
+/**
+ * @brief Izvede funkcijo handlePageChange.
+ * 
+@param newPage Vhodni parameter funkcije handlePageChange.
+ */
 void handlePageChange(uint8_t newPage) {
   Serial.print("[PAGE] Preklop na stran ");
   Serial.println(newPage);

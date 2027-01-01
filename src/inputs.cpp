@@ -1,6 +1,13 @@
 #include "inputs.h"
 
 #if PRINT_DEBUG_INPUTS
+/**
+ * @brief Izvede funkcijo inputName.
+ * 
+@param bit Vhodni parameter funkcije inputName.
+ * 
+@return Rezultat izvajanja funkcije inputName.
+ */
 static const char* inputName(uint8_t bit) {
     switch (bit) {
         case IN_S43_SAFETY:     return "IN_S43_SAFETY";
@@ -23,6 +30,9 @@ static const char* inputName(uint8_t bit) {
 }
 #endif
 
+/**
+ * @brief Izvede funkcijo BrusInputs.
+ */
 BrusInputs::BrusInputs() {
     inputState = 0;
     lastInputState = 0;
@@ -40,6 +50,9 @@ BrusInputs::BrusInputs() {
     }
 }
 
+/**
+ * @brief Izvede funkcijo begin.
+ */
 void BrusInputs::begin() {
     pinMode(S45_COUNTER_PIN, INPUT);
     attachInterruptArg(S45_COUNTER_PIN, onRevolutionPulse, this, RISING);
@@ -119,6 +132,11 @@ void BrusInputs::begin() {
     Serial.println("==================================");
 }
 
+/**
+ * @brief Izvede funkcijo readSN65HVS882.
+ * 
+@return Rezultat izvajanja funkcije readSN65HVS882.
+ */
 uint16_t BrusInputs::readSN65HVS882() {
     uint8_t chip1 = 0;  // Prvi čip (zgornji byte - biti 15-8)
     uint8_t chip2 = 0;  // Drugi čip (spodnji byte - biti 7-0)
@@ -163,11 +181,25 @@ uint16_t BrusInputs::readSN65HVS882() {
     return data;
 }
 
+/**
+ * @brief Izvede funkcijo getInputBit.
+ * 
+@param bitNumber Vhodni parameter funkcije getInputBit.
+ * 
+@return Rezultat izvajanja funkcije getInputBit.
+ */
 bool BrusInputs::getInputBit(uint8_t bitNumber) {
     if (bitNumber >= 16) return false;
     return (inputState >> bitNumber) & 0x01;
 }
 
+/**
+ * @brief Izvede funkcijo getInputDebounced.
+ * 
+@param inputNumber Vhodni parameter funkcije getInputDebounced.
+ * 
+@return Rezultat izvajanja funkcije getInputDebounced.
+ */
 bool BrusInputs::getInputDebounced(uint8_t inputNumber) {
     if (inputNumber >= 16) return false;
     
@@ -185,6 +217,9 @@ bool BrusInputs::getInputDebounced(uint8_t inputNumber) {
     return debouncedState[inputNumber];
 }
 
+/**
+ * @brief Izvede funkcijo update.
+ */
 void BrusInputs::update() {
     // Feed watchdog
     yield();
@@ -239,6 +274,11 @@ void BrusInputs::update() {
 }
 
 // ===== STIKALO S1 - MODE =====
+/**
+ * @brief Izvede funkcijo getS1Mode.
+ * 
+@return Rezultat izvajanja funkcije getS1Mode.
+ */
 S1Mode BrusInputs::getS1Mode() {
     bool manual = getInputDebounced(IN_S1_ROCNO);
     bool automatic = getInputDebounced(IN_S1_AVTOMATSKO);
@@ -253,6 +293,11 @@ S1Mode BrusInputs::getS1Mode() {
 }
 
 // ===== STIKALO S2 - CYCLES =====
+/**
+ * @brief Izvede funkcijo getS2Cycles.
+ * 
+@return Rezultat izvajanja funkcije getS2Cycles.
+ */
 S2Cycles BrusInputs::getS2Cycles() {
     // Beremo vse pozicije S2 (nova konfiguracija po testiranju)
     bool continuous = getInputDebounced(IN_S2_NEPREKINJEN);  // IN10
@@ -272,14 +317,31 @@ S2Cycles BrusInputs::getS2Cycles() {
 }
 
 // ===== TIPKE =====
+/**
+ * @brief Izvede funkcijo isResetPressed.
+ * 
+@return Rezultat izvajanja funkcije isResetPressed.
+ */
 bool BrusInputs::isResetPressed() {
     return getInputDebounced(IN_RESET);
 }
 
+/**
+ * @brief Izvede funkcijo isStartCyclePressed.
+ * 
+@return Rezultat izvajanja funkcije isStartCyclePressed.
+ */
 bool BrusInputs::isStartCyclePressed() {
     return getInputDebounced(IN_START_CIKLA);
 }
 
+/**
+ * @brief Izvede funkcijo isS41DownPressed.
+ * 
+@param bypassModeCheck Vhodni parameter funkcije isS41DownPressed.
+ * 
+@return Rezultat izvajanja funkcije isS41DownPressed.
+ */
 bool BrusInputs::isS41DownPressed(bool bypassModeCheck) {
     // S41 deluje samo v MANUAL načinu (razen če bypass)
     if (bypassModeCheck || getS1Mode() == MODE_MANUAL) {
@@ -288,6 +350,13 @@ bool BrusInputs::isS41DownPressed(bool bypassModeCheck) {
     return false;
 }
 
+/**
+ * @brief Izvede funkcijo isS42UpPressed.
+ * 
+@param bypassModeCheck Vhodni parameter funkcije isS42UpPressed.
+ * 
+@return Rezultat izvajanja funkcije isS42UpPressed.
+ */
 bool BrusInputs::isS42UpPressed(bool bypassModeCheck) {
     // S42 deluje samo v MANUAL načinu (razen če bypass)
     if (bypassModeCheck || getS1Mode() == MODE_MANUAL) {
@@ -298,6 +367,11 @@ bool BrusInputs::isS42UpPressed(bool bypassModeCheck) {
 
 // ===== SENZORJI =====
 // ZASTARELO - TILT funkcionalnost ni več v uporabi
+/**
+ * @brief Izvede funkcijo isSpindleTilted.
+ * 
+@return Rezultat izvajanja funkcije isSpindleTilted.
+ */
 // bool BrusInputs::isSpindleTilted() {
 //     // Izbira vira: AS5600 ali S44 stikalo
 //     if (USE_AS5600_FOR_TILT && angleEncoder != nullptr && angleEncoder->isSensorPresent()) {
@@ -309,27 +383,52 @@ bool BrusInputs::isS42UpPressed(bool bypassModeCheck) {
 //     }
 // }
 
+/**
+ * @brief Izvede funkcijo isSpindleAtBottom.
+ * 
+@return Rezultat izvajanja funkcije isSpindleAtBottom.
+ */
 bool BrusInputs::isSpindleAtBottom() {
     // S43 - varnostno končno stikalo pri ~0° (spodnji položaj)
     return getInputBit(IN_S43_SAFETY);
 }
 
+/**
+ * @brief Izvede funkcijo isSpindleAtTop.
+ * 
+@return Rezultat izvajanja funkcije isSpindleAtTop.
+ */
 bool BrusInputs::isSpindleAtTop() {
     // S46 - končno stikalo pri MAX kotu (IN_USER vhod)
     return getInputBit(IN_USER);
 }
 
+/**
+ * @brief Izvede funkcijo isKnifeIn.
+ * 
+@return Rezultat izvajanja funkcije isKnifeIn.
+ */
 bool BrusInputs::isKnifeIn() {
     // Senzor končnega položaja noža NOTER (IN)
     return getInputBit(IN_KNIFE_IN);
 }
 
+/**
+ * @brief Izvede funkcijo isKnifeOut.
+ * 
+@return Rezultat izvajanja funkcije isKnifeOut.
+ */
 bool BrusInputs::isKnifeOut() {
     // Senzor končnega položaja noža VEN (OUT)
     return getInputBit(IN_KNIFE_OUT);
 }
 
 // ===== AS5600 FUNKCIJE =====
+/**
+ * @brief Izvede funkcijo getSpindleAngle.
+ * 
+@return Rezultat izvajanja funkcije getSpindleAngle.
+ */
 float BrusInputs::getSpindleAngle() {
     if (angleEncoder != nullptr && angleEncoder->isSensorPresent()) {
         return angleEncoder->getAngle();  // Vrne surovi kot brez offseta
@@ -340,6 +439,13 @@ float BrusInputs::getSpindleAngle() {
 // Opomba: calibrateAngleZero() je odstranjena.
 // Offset (as5600AngleOffset) se upravlja v main.cpp in je shranjen v Preferences.
 
+/**
+ * @brief Izvede funkcijo onRevolutionPulse.
+ * 
+@param arg Vhodni parameter funkcije onRevolutionPulse.
+ * 
+@return Rezultat izvajanja funkcije onRevolutionPulse.
+ */
 void IRAM_ATTR BrusInputs::onRevolutionPulse(void* arg) {
     BrusInputs* inputs = static_cast<BrusInputs*>(arg);
     portENTER_CRITICAL_ISR(&inputs->revolutionCountMux);
@@ -347,6 +453,11 @@ void IRAM_ATTR BrusInputs::onRevolutionPulse(void* arg) {
     portEXIT_CRITICAL_ISR(&inputs->revolutionCountMux);
 }
 
+/**
+ * @brief Izvede funkcijo getRevolutions.
+ * 
+@return Rezultat izvajanja funkcije getRevolutions.
+ */
 unsigned long BrusInputs::getRevolutions() {
     portENTER_CRITICAL(&revolutionCountMux);
     unsigned long count = revolutionCount;
@@ -354,17 +465,28 @@ unsigned long BrusInputs::getRevolutions() {
     return count;
 }
 
+/**
+ * @brief Izvede funkcijo resetRevolutions.
+ */
 void BrusInputs::resetRevolutions() {
     portENTER_CRITICAL(&revolutionCountMux);
     revolutionCount = 0;
     portEXIT_CRITICAL(&revolutionCountMux);
 }
 
+/**
+ * @brief Izvede funkcijo isTempAlarm.
+ * 
+@return Rezultat izvajanja funkcije isTempAlarm.
+ */
 bool BrusInputs::isTempAlarm() {
     return tempAlarm;
 }
 
 // ===== DEBUG =====
+/**
+ * @brief Izvede funkcijo printInputState.
+ */
 void BrusInputs::printInputState() {
     Serial.print("Inputs (bin): ");
     for (int i = 15; i >= 0; i--) {

@@ -7,6 +7,11 @@
 #include "nextion.h"
 #include "as5600.h"
 
+/**
+ * @brief Izvede funkcijo setReferenceStatus.
+ * 
+@param status Vhodni parameter funkcije setReferenceStatus.
+ */
 void setReferenceStatus(const char* status) {
   extern String lastStatusPg5Cache;
   if (lastStatusPg5Cache != status) {
@@ -21,6 +26,9 @@ void setReferenceStatus(const char* status) {
   }
 }
 
+/**
+ * @brief Izvede funkcijo startReferenceRun.
+ */
 void startReferenceRun() {
 
   Serial.println("========================================");
@@ -40,9 +48,17 @@ void startReferenceRun() {
   startReferencePass(50);
 }
 
+/**
+ * @brief Izvede funkcijo updateReferenceRun.
+ */
 void updateReferenceRun() {
   if ((refState == REF_FIND_MIN_DOWN || refState == REF_FIND_MIN_UP ||
        refState == REF_FIND_MAX) &&
+/**
+ * @brief Izvede funkcijo millis.
+ * 
+@param SPINDLE_MOVE_TIMEOUT Vhodni parameter funkcije millis.
+ */
       millis() - refMotionStartTime >= SPINDLE_MOVE_TIMEOUT) {
     failReferenceReturn("NAPAKA: Cas referencnega pomika je potekel!");
     return;
@@ -179,6 +195,11 @@ void updateReferenceRun() {
     } else if (returnAngle <= measuredMaxAngle) {
       outputs.stopSpindle();
       finishReferenceRun();
+/**
+ * @brief Izvede funkcijo millis.
+ * 
+@return Rezultat izvajanja funkcije millis.
+ */
     } else if (refState == REF_RETURN_WAIT && millis() - refReturnStartTime >= 200) {
       refState = REF_RETURN_MAX;
       outputs.moveSpindleDown(speedToPWM(REFERENCE_SPEED_PERCENT));
@@ -189,6 +210,11 @@ void updateReferenceRun() {
   }
 }
 
+/**
+ * @brief Izvede funkcijo failReferenceReturn.
+ * 
+@param message Vhodni parameter funkcije failReferenceReturn.
+ */
 void failReferenceReturn(const char* message) {
   outputs.stopSpindle();
   refState = REF_ERROR;
@@ -200,6 +226,11 @@ void failReferenceReturn(const char* message) {
   setReferenceStatus(message);
 }
 
+/**
+ * @brief Izvede funkcijo calculateElapsedTimeRef.
+ * 
+@param speedPercent Vhodni parameter funkcije calculateElapsedTimeRef.
+ */
 void calculateElapsedTimeRef(uint8_t speedPercent) {
 
   // Preveri veljavnost meritev
@@ -246,6 +277,11 @@ void calculateElapsedTimeRef(uint8_t speedPercent) {
   Serial.println("========================================");
 }
 
+/**
+ * @brief Izvede funkcijo startReferencePass.
+ * 
+@param speedPercent Vhodni parameter funkcije startReferencePass.
+ */
 void startReferencePass(uint8_t speedPercent) {
 
   REFERENCE_SPEED_PERCENT = speedPercent;
@@ -295,6 +331,9 @@ void startReferencePass(uint8_t speedPercent) {
   );
 }
 
+/**
+ * @brief Izvede funkcijo finishReferenceRun.
+ */
 void finishReferenceRun() {
 
   // Izracunaj cas trenutnega hoda

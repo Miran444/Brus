@@ -1,6 +1,9 @@
 #include "nextion.h"
 #include <DebugSerial.h>
 
+/**
+ * @brief Izvede funkcijo NextionDisplay.
+ */
 NextionDisplay::NextionDisplay() {
     serial = nullptr;
     currentPage = 0;  // Začetna stran
@@ -45,6 +48,9 @@ NextionDisplay::NextionDisplay() {
     healthWarningReported = false;
 }
 
+/**
+ * @brief Izvede funkcijo begin.
+ */
 void NextionDisplay::begin() {
     // Inicializacija UART2 za Nextion
     serial = new HardwareSerial(2);
@@ -115,6 +121,9 @@ void NextionDisplay::begin() {
     displayReady = false;
 }
 
+/**
+ * @brief Izvede funkcijo waitForStartup.
+ */
 void NextionDisplay::waitForStartup() {
     // Ta funkcija se uporablja po povrnitvi napajanja ko display
     // že sam pošlje startup sekvenco - NE pošiljamo reset ukaza!
@@ -173,6 +182,11 @@ void NextionDisplay::waitForStartup() {
     displayReady = false;
 }
 
+/**
+ * @brief Izvede funkcijo sendCommand.
+ * 
+@param cmd Vhodni parameter funkcije sendCommand.
+ */
 void NextionDisplay::sendCommand(const char* cmd) {
     if (!canSendPageData()) {
         return;
@@ -185,6 +199,11 @@ void NextionDisplay::sendCommand(const char* cmd) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo setBacklightEnabled.
+ * 
+@param enabled Vhodni parameter funkcije setBacklightEnabled.
+ */
 void NextionDisplay::setBacklightEnabled(bool enabled) {
     if (backlightEnabled != enabled) {
         backlightEnabled = enabled;
@@ -193,6 +212,9 @@ void NextionDisplay::setBacklightEnabled(bool enabled) {
     applyBacklight();
 }
 
+/**
+ * @brief Izvede funkcijo applyBacklight.
+ */
 void NextionDisplay::applyBacklight() {
     if (canSendPageData() && backlightUpdatePending) {
         sendCommand(backlightEnabled ? "dim=dims" : "dim=0");
@@ -200,6 +222,9 @@ void NextionDisplay::applyBacklight() {
     }
 }
 
+/**
+ * @brief Izvede funkcijo endCommand.
+ */
 void NextionDisplay::endCommand() {
     // Nextion protokol zahteva 3x 0xFF na koncu vsake komande
     serial->write(0xFF);
@@ -209,6 +234,9 @@ void NextionDisplay::endCommand() {
 
 // ===== BUFFER MANAGEMENT =====
 
+/**
+ * @brief Izvede funkcijo clearBuffer.
+ */
 void NextionDisplay::clearBuffer() {
     while (serial->available()) {
         serial->read();
@@ -218,6 +246,9 @@ void NextionDisplay::clearBuffer() {
     startupBytesMatched = 0;
 }
 
+/**
+ * @brief Izvede funkcijo discardPartialEvent.
+ */
 void NextionDisplay::discardPartialEvent() {
     if (rxBufferIndex > 0 || startupBytesMatched > 0) {
         Debug.warning("[NEXTION] Nepopoln dogodek ob izpadu napajanja zavrzen");
@@ -228,6 +259,11 @@ void NextionDisplay::discardPartialEvent() {
 
 // ===== EVENT PROCESSING =====
 
+/**
+ * @brief Izvede funkcijo detectStartupSequence.
+ * 
+@return Rezultat izvajanja funkcije detectStartupSequence.
+ */
 bool NextionDisplay::detectStartupSequence() {
     static const uint8_t startup[] = {0, 0, 0, 0xff, 0xff, 0xff, 0x88, 0xff, 0xff, 0xff};
     while (serial->available()) {
@@ -249,6 +285,9 @@ bool NextionDisplay::detectStartupSequence() {
     return false;
 }
 
+/**
+ * @brief Izvede funkcijo handleStartupSequence.
+ */
 void NextionDisplay::handleStartupSequence() {
     // Display se je ponovno zagnal (npr. po povrnitvi napajanja)
     // Display je že sam na page0 (intro stran) - NI POTREBNO pošiljati showPage(0)
@@ -283,6 +322,11 @@ void NextionDisplay::handleStartupSequence() {
     // ko bo pripravljen in preklopil na naslednjo stran
 }
 
+/**
+ * @brief Izvede funkcijo readEvent.
+ * 
+@return Rezultat izvajanja funkcije readEvent.
+ */
 bool NextionDisplay::readEvent() {
     if (!serial->available()) {
         return false;
@@ -341,10 +385,22 @@ bool NextionDisplay::readEvent() {
     return processEvent(eventType);
 }
 
+/**
+ * @brief Izvede funkcijo processUnifiedEvent.
+ * 
+@return Rezultat izvajanja funkcije processUnifiedEvent.
+ */
 bool NextionDisplay::processUnifiedEvent() {
     while (serial->available()) {
         if (rxBufferIndex > 0 &&
             (serial->peek() == '#' || serial->peek() == 0x00) &&
+/**
+ * @brief Izvede funkcijo memchr.
+ * 
+@param rxBuffer Vhodni parameter funkcije memchr.
+ * 
+@param nullptr Vhodni parameter funkcije memchr.
+ */
             memchr(rxBuffer, ':', rxBufferIndex) == nullptr) {
             Debug.warning("[NEXTION] Prekinjeno ime unified dogodka");
             rxBufferIndex = 0;
@@ -516,6 +572,13 @@ bool NextionDisplay::processUnifiedEvent() {
     return false;
 }
 
+/**
+ * @brief Izvede funkcijo processEvent.
+ * 
+@param eventType Vhodni parameter funkcije processEvent.
+ * 
+@return Rezultat izvajanja funkcije processEvent.
+ */
 bool NextionDisplay::processEvent(uint8_t eventType) {
     bool success = false;
     
@@ -573,6 +636,13 @@ bool NextionDisplay::processEvent(uint8_t eventType) {
     return success;
 }
 
+/**
+ * @brief Izvede funkcijo readTouchEventData.
+ * 
+@param event Vhodni parameter funkcije readTouchEventData.
+ * 
+@return Rezultat izvajanja funkcije readTouchEventData.
+ */
 bool NextionDisplay::readTouchEventData(NextionTouchEvent& event) {
     // Format: 0x65/0x66 [PageID] [ComponentID] [Event] 0xFF 0xFF 0xFF
     if (serial->available() < 7) {
@@ -604,6 +674,13 @@ bool NextionDisplay::readTouchEventData(NextionTouchEvent& event) {
     return true;
 }
 
+/**
+ * @brief Izvede funkcijo readStringEventData.
+ * 
+@param data Vhodni parameter funkcije readStringEventData.
+ * 
+@return Rezultat izvajanja funkcije readStringEventData.
+ */
 bool NextionDisplay::readStringEventData(String& data) {
     // Format: 0x70 [ASCII data...] 0xFF 0xFF 0xFF
     serial->read();  // Počisti 0x70
@@ -641,6 +718,13 @@ bool NextionDisplay::readStringEventData(String& data) {
     return true;
 }
 
+/**
+ * @brief Izvede funkcijo readNumericEventData.
+ * 
+@param value Vhodni parameter funkcije readNumericEventData.
+ * 
+@return Rezultat izvajanja funkcije readNumericEventData.
+ */
 bool NextionDisplay::readNumericEventData(int32_t& value) {
     // Format: 0x71 [4 bytes little-endian] 0xFF 0xFF 0xFF
     if (serial->available() < 8) {
@@ -667,6 +751,13 @@ bool NextionDisplay::readNumericEventData(int32_t& value) {
     return true;
 }
 
+/**
+ * @brief Izvede funkcijo setText.
+ * 
+@param obj Vhodni parameter funkcije setText.
+ * 
+@param text Vhodni parameter funkcije setText.
+ */
 void NextionDisplay::setText(const char* obj, const char* text) {
     if (!canSendPageData()) {
         return;
@@ -685,6 +776,13 @@ void NextionDisplay::setText(const char* obj, const char* text) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo setNumber.
+ * 
+@param obj Vhodni parameter funkcije setNumber.
+ * 
+@param value Vhodni parameter funkcije setNumber.
+ */
 void NextionDisplay::setNumber(const char* obj, int32_t value) {
     if (!canSendPageData()) {
         return;
@@ -701,6 +799,13 @@ void NextionDisplay::setNumber(const char* obj, int32_t value) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo setProgress.
+ * 
+@param obj Vhodni parameter funkcije setProgress.
+ * 
+@param value Vhodni parameter funkcije setProgress.
+ */
 void NextionDisplay::setProgress(const char* obj, int32_t value) {
     if (!canSendPageData()) {
         return;
@@ -718,6 +823,11 @@ void NextionDisplay::setProgress(const char* obj, int32_t value) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo showPage.
+ * 
+@param pageId Vhodni parameter funkcije showPage.
+ */
 void NextionDisplay::showPage(uint8_t pageId) {
     if (!displayReady) {
         return;  // Ignoriraj ukaze dokler display ni pripravljen
@@ -731,6 +841,11 @@ void NextionDisplay::showPage(uint8_t pageId) {
     sendPageRequest(pageId);
 }
 
+/**
+ * @brief Izvede funkcijo sendPageRequest.
+ * 
+@param pageId Vhodni parameter funkcije sendPageRequest.
+ */
 void NextionDisplay::sendPageRequest(uint8_t pageId) {
     inFlightPage = pageId;
     pageRequestTime = millis();
@@ -745,11 +860,23 @@ void NextionDisplay::sendPageRequest(uint8_t pageId) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo sendRawCommand.
+ * 
+@param cmd Vhodni parameter funkcije sendRawCommand.
+ */
 void NextionDisplay::sendRawCommand(const char* cmd) {
     // Pošlje custom ukaz (za atribute kot vvs0, ipd.)
     sendCommand(cmd);
 }
 
+/**
+ * @brief Izvede funkcijo setGlobalVariable.
+ * 
+@param varName Vhodni parameter funkcije setGlobalVariable.
+ * 
+@param value Vhodni parameter funkcije setGlobalVariable.
+ */
 void NextionDisplay::setGlobalVariable(const char* varName, int32_t value) {
     // Nastavi globalno spremenljivko (Variable v Nextion HMI)
     if (!canSendPageData()) {
@@ -767,6 +894,13 @@ void NextionDisplay::setGlobalVariable(const char* varName, int32_t value) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo getGlobalVariable.
+ * 
+@param varName Vhodni parameter funkcije getGlobalVariable.
+ * 
+@return Rezultat izvajanja funkcije getGlobalVariable.
+ */
 int32_t NextionDisplay::getGlobalVariable(const char* varName) {
     if (!canSendPageData()) {
         Debug.warning("[NEXTION] Branje spremenljivke ni mogoce med menjavo strani");
@@ -799,6 +933,11 @@ int32_t NextionDisplay::getGlobalVariable(const char* varName) {
     return -1;  // Error
 }
 
+/**
+ * @brief Izvede funkcijo enableManualButtons.
+ * 
+@param enable Vhodni parameter funkcije enableManualButtons.
+ */
 void NextionDisplay::enableManualButtons(bool enable) {
     // Omogoči/onemogoči vse ročne gumbe
     setButtonState("bBrus", enable);
@@ -809,6 +948,11 @@ void NextionDisplay::enableManualButtons(bool enable) {
 
 // ===== POŠILJANJE PODATKOV =====
 
+/**
+ * @brief Izvede funkcijo setMode.
+ * 
+@param mode Vhodni parameter funkcije setMode.
+ */
 void NextionDisplay::setMode(const char* mode) {
     // OPOMBA: tMode objekt ne obstaja več na nobeni strani
     // Mode se spreminja samo z stikalom S1, ki sproži preklop strani:
@@ -820,6 +964,13 @@ void NextionDisplay::setMode(const char* mode) {
     lastMode = String(mode);  // Posodobi samo buffer
 }
 
+/**
+ * @brief Izvede funkcijo setCycles.
+ * 
+@param current Vhodni parameter funkcije setCycles.
+ * 
+@param target Vhodni parameter funkcije setCycles.
+ */
 void NextionDisplay::setCycles(uint8_t current, uint8_t target) {
     if (current != lastCompletedCycles || target != lastCycles) {
         char buffer[16];
@@ -902,6 +1053,11 @@ void NextionDisplay::setStatus(const char* status) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo setStatusError.
+ * 
+@param error Vhodni parameter funkcije setStatusError.
+ */
 void NextionDisplay::setStatusError(bool error) {
     if (!canSendPageData() || currentPage != 3) {
         return;
@@ -909,6 +1065,13 @@ void NextionDisplay::setStatusError(bool error) {
     sendCommand(error ? "tStatus_pg3.pco=63488" : "tStatus_pg3.pco=0");
 }
 
+/**
+ * @brief Izvede funkcijo setButtonState.
+ * 
+@param button Vhodni parameter funkcije setButtonState.
+ * 
+@param enabled Vhodni parameter funkcije setButtonState.
+ */
 void NextionDisplay::setButtonState(const char* button, bool enabled) {
     if (!canSendPageData()) {
         return;
@@ -927,6 +1090,11 @@ void NextionDisplay::setButtonState(const char* button, bool enabled) {
     endCommand();
 }
 
+/**
+ * @brief Izvede funkcijo setBrusState.
+ * 
+@param active Vhodni parameter funkcije setBrusState.
+ */
 void NextionDisplay::setBrusState(bool active) {
     if (active != lastBrusState) {
         // Spremeni barvo buttona (pco = text color)
@@ -939,6 +1107,11 @@ void NextionDisplay::setBrusState(bool active) {
     }
 }
 
+/**
+ * @brief Izvede funkcijo setPnevState.
+ * 
+@param active Vhodni parameter funkcije setPnevState.
+ */
 void NextionDisplay::setPnevState(bool active) {
     if (active != lastPnevState) {
         // Spremeni barvo buttona
@@ -953,10 +1126,20 @@ void NextionDisplay::setPnevState(bool active) {
 
 // ===== BRANJE DOGODKOV (deprecated - uporabi callback sistem) =====
 
+/**
+ * @brief Izvede funkcijo available.
+ * 
+@return Rezultat izvajanja funkcije available.
+ */
 bool NextionDisplay::available() {
     return serial->available() > 2;  // Minimalno 3 bajti za validen event
 }
 
+/**
+ * @brief Izvede funkcijo readTouchEvent.
+ * 
+@return Rezultat izvajanja funkcije readTouchEvent.
+ */
 uint8_t NextionDisplay::readTouchEvent() {
     // DEPRECATED - uporabi callback sistem z onTouch()
     // Ohranjen za backward compatibility
@@ -967,6 +1150,11 @@ uint8_t NextionDisplay::readTouchEvent() {
     return 0;
 }
 
+/**
+ * @brief Izvede funkcijo readTouchReleaseEvent.
+ * 
+@return Rezultat izvajanja funkcije readTouchReleaseEvent.
+ */
 uint8_t NextionDisplay::readTouchReleaseEvent() {
     // DEPRECATED - uporabi callback sistem z onTouch()
     // Ohranjen za backward compatibility
@@ -977,6 +1165,11 @@ uint8_t NextionDisplay::readTouchReleaseEvent() {
     return 0;
 }
 
+/**
+ * @brief Izvede funkcijo readString.
+ * 
+@return Rezultat izvajanja funkcije readString.
+ */
 String NextionDisplay::readString() {
     // DEPRECATED - uporabi callback sistem z onString()
     // Ohranjen za backward compatibility
@@ -985,6 +1178,17 @@ String NextionDisplay::readString() {
     return data;
 }
 
+/**
+ * @brief Izvede funkcijo parseAngleSettings.
+ * 
+@param data Vhodni parameter funkcije parseAngleSettings.
+ * 
+@param startAngle Vhodni parameter funkcije parseAngleSettings.
+ * 
+@param endAngle Vhodni parameter funkcije parseAngleSettings.
+ * 
+@return Rezultat izvajanja funkcije parseAngleSettings.
+ */
 bool NextionDisplay::parseAngleSettings(String data, float &startAngle, float &endAngle) {
     // DEPRECATED - parsiranje se sedaj izvaja v callback funkciji
     // Ohranjen za backward compatibility
@@ -1033,6 +1237,11 @@ bool NextionDisplay::parseAngleSettings(String data, float &startAngle, float &e
     return true;
 }
 
+/**
+ * @brief Izvede funkcijo update.
+ * 
+@param long Vhodni parameter funkcije update.
+ */
 void NextionDisplay::update(unsigned long) {
     if ((startupBytesMatched > 0 || rxBufferIndex > 0) &&
         static_cast<unsigned long>(millis() - lastRxTime) >= 1000) {
@@ -1078,6 +1287,9 @@ void NextionDisplay::update(unsigned long) {
 
 // ===== STATUS IN STATISTIKA =====
 
+/**
+ * @brief Izvede funkcijo resetStatistics.
+ */
 void NextionDisplay::resetStatistics() {
     errorCount = 0;
     eventsProcessed = 0;
@@ -1085,6 +1297,11 @@ void NextionDisplay::resetStatistics() {
     Serial.println("[NEXTION] Statistics reset");
 }
 
+/**
+ * @brief Izvede funkcijo isHealthy.
+ * 
+@return Rezultat izvajanja funkcije isHealthy.
+ */
 bool NextionDisplay::isHealthy() const {
     // Komunikacija je zdrava če:
     // - Ni preveč napak (max 10% od vseh dogodkov)
@@ -1097,6 +1314,9 @@ bool NextionDisplay::isHealthy() const {
     return errorRate < 0.1 && errorCount < 100;
 }
 
+/**
+ * @brief Izvede funkcijo printDebugInfo.
+ */
 void NextionDisplay::printDebugInfo() {
     Serial.println("===== NEXTION DEBUG INFO =====");
     Serial.print("Events processed: ");
@@ -1120,6 +1340,9 @@ void NextionDisplay::printDebugInfo() {
 
 // ===== DEBUG =====
 
+/**
+ * @brief Izvede funkcijo test.
+ */
 void NextionDisplay::test() {
     Serial.println("[NEXTION] Running test...");
     

@@ -368,8 +368,8 @@ void handleTouchPress(uint8_t componentId) {
       case 3: { // bRefStart - začni/ustavi referenčni hod
         // Če je ref. hod že aktiven, ga ustavi
         if (refState != REF_IDLE) {
-          Serial.println("[bRefStart] STOP referenčnega hoda");
-          
+          // Serial.println("[bRefStart] STOP referenčnega hoda");
+          Debug.info("[Ref] KONEC: ustavljeno z gumbom");
           // Ustavi motor
           outputs.slowStopSpindle();
           referenceStopPending = outputs.isSpindleSlowingToStop();

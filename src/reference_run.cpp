@@ -46,6 +46,8 @@ void startReferenceRun() {
 
   // Prvi hod pri 50 %
   startReferencePass(50);
+
+  Debug.info("[Ref] START: 2 hoda (50 %% in 100 %%)");
 }
 
 /**
@@ -79,7 +81,8 @@ void updateReferenceRun() {
       
       Serial.println("S43 aktiven - najnižja točka dosežena, obračam smer...");
       setReferenceStatus("S43 AKTIVEN - najnizja tocka!\rObracam smer motorja...\rFAZA 1B: Vreteno gre gor");
-      
+      Debug.info("[Ref] Faza 1B: S43 aktiven, vreteno gor do MIN kota");
+
       // Obrni smer - začni iti gor
       refState = REF_FIND_MIN_UP;
       Serial.println("Faza 1B: Vreteno gre gor - čakam S43 neaktiven + 0.5°...");
@@ -100,6 +103,8 @@ void updateReferenceRun() {
       Serial.print(startMeasurementAngle, 1);
       Serial.println("°");
       
+      Debug.process("[Ref] S43 neaktiven, zacetek merjenja pri %.1f", startMeasurementAngle);
+
       char statusMsg[200];
       sprintf(statusMsg, "S43 NEAKTIVEN - zacetek merjenja!\rKot: %.1f deg\rCakam +0.5 deg za minAngle...", startMeasurementAngle);
       setReferenceStatus(statusMsg);
@@ -129,7 +134,8 @@ void updateReferenceRun() {
         char statusMsg[200];
         sprintf(statusMsg, "MIN KOT DOLOCEN: %.1f deg\r(0.5 deg nad S43 preklopom)\rFAZA 2: Iskanje MAX kota...\rVreteno gre navzgor do S46", measuredMinAngle);
         setReferenceStatus(statusMsg);
-                
+        Debug.info("[Ref] Faza 2: MIN kot=%.1f, iskanje MAX kota (S46)", measuredMinAngle);
+        
         // Preklopi na fazo 2
         refState = REF_FIND_MAX;
         Serial.println("Faza 2: Iskanje MAX kota - vreteno gre navzgor do S46...");
@@ -168,6 +174,10 @@ void updateReferenceRun() {
       }
       refEndTime = millis();
       
+      Debug.process("[Ref] Kot pri S46=%.1f, impulzi=%lu, cas=%lu ms", refAngleAtS46,
+              static_cast<unsigned long>(refRevolutions),
+              static_cast<unsigned long>(refEndTime - refStartTime));
+
       Serial.print("S46 aktiven - MAX kot dosežen: ");
       Serial.print(measuredMaxAngle, 1);
       Serial.println("° (-0.5° toleranca)");
@@ -178,6 +188,8 @@ void updateReferenceRun() {
       refReturnStartTime = millis();
       refState = REF_RETURN_WAIT;
       setReferenceStatus("S46 AKTIVEN!\rPovratni pomik do MAX kota...");
+      Debug.info("[Ref] Faza 3: S46 aktiven, povratek na MAX kot=%.1f", measuredMaxAngle);
+
     }
   }
   else if (refState == REF_RETURN_WAIT || refState == REF_RETURN_MAX) {
@@ -202,6 +214,9 @@ void updateReferenceRun() {
  */
     } else if (refState == REF_RETURN_WAIT && millis() - refReturnStartTime >= 200) {
       refState = REF_RETURN_MAX;
+
+      Debug.process("[Ref] Povratni pomik dol od kota %.1f", returnAngle);
+
       outputs.moveSpindleDown(speedToPWM(REFERENCE_SPEED_PERCENT));
     } else if (refState == REF_RETURN_MAX &&
                (!outputs.isSpindleMoving() || outputs.getSpindleDirection() != SPINDLE_DOWN)) {
@@ -275,6 +290,12 @@ void calculateElapsedTimeRef(uint8_t speedPercent) {
   Serial.print("elapsedTime_ref: ");
   Serial.println(elapsedTime_ref, 2);
   Serial.println("========================================");
+
+  Debug.process("[Ref] Casovna konstanta: t50=%.2f s, t100=%.2f s, naklon=%.4f, odmik=%.4f",
+              elapsedTime50, elapsedTime100, refTimeSlope, refTimeOffset);
+  Debug.process("[Ref] Izracunan cas pri %u %%: %.2f s",
+              static_cast<unsigned>(speedPercent), elapsedTime_ref);
+
 }
 
 /**
@@ -329,6 +350,10 @@ void startReferencePass(uint8_t speedPercent) {
     ? "REFERENCNI HOD 1/2 - 50%\rIskanje najnizje tocke..."
     : "REFERENCNI HOD 2/2 - 100%\rIskanje najnizje tocke..."
   );
+
+  Debug.info("[Ref] Hod %u/2 (%u %%), faza 1A: iskanje najnizje tocke (S43)",
+           static_cast<unsigned>(referencePass), static_cast<unsigned>(speedPercent));
+
 }
 
 /**
@@ -339,6 +364,10 @@ void finishReferenceRun() {
   // Izracunaj cas trenutnega hoda
   float elapsedTime =
       (refEndTime - refStartTime) / 1000.0;
+
+  Debug.info("[Ref] Hod %u/2 (%u %%) zakljucen: cas=%.2f s",
+           static_cast<unsigned>(referencePass),
+           static_cast<unsigned>(REFERENCE_SPEED_PERCENT), elapsedTime);
 
   Serial.println("========================================");
   Serial.print("REFERENCNI HOD ");
@@ -453,6 +482,12 @@ void finishReferenceRun() {
       (int32_t)(measuredMaxAngle * 10)
     );
 
+    Debug.process("[Ref] Razpon=%.1f, impulzi=%lu, %.1f obr/st", angleRange,
+              static_cast<unsigned long>(refRevolutions), revPerAngle);
+    Debug.process("[Ref] Cas pri 50%%: %.2f s", elapsedTime50);
+    Debug.process("[Ref] Cas pri 100%%: %.2f s", elapsedTime100);
+    Debug.process("[Ref] Izracunani elapsedTime_ref: %.2f s", elapsedTime_ref);
+
     // Shrani v Preferences
     preferences.begin("brus", false);
 
@@ -478,6 +513,8 @@ void finishReferenceRun() {
 
     preferences.end();
 
+    Debug.info("[Ref] Podatki shranjeni v NVS");
+    
     // Posodobi globalne spremenljivke
     calibratedMinAngle = measuredMinAngle;
     calibratedMaxAngle = measuredMaxAngle;
@@ -491,6 +528,8 @@ void finishReferenceRun() {
     Serial.println("Podatki shranjeni v NVS");
 
     referenceRunCompleted = true;
+    Debug.info("[Ref] KONEC: MIN kot=%.1f, MAX kot=%.1f, t50=%.2f s, t100=%.2f s",
+           measuredMinAngle, measuredMaxAngle, elapsedTime50, elapsedTime100);
 
     setReferenceStatus(REFERENCE_COMPLETED_STATUS);
 

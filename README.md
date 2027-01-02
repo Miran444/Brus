@@ -129,6 +129,8 @@ impulzi S45 ob spremembi faze in vsako `PROCESS_LOG_INTERVAL_MS`) je privzeto
 izklopljen; vklopi ga `PRINT_DEBUG_SPINDLE_PROCESS`. Kategoriji se filtrirata z
 `INFO ON|OFF` in `PROCESS ON|OFF`.
 
+INFO in PROCESS zdaj zajemata tudi referenčni hod.
+
 V aplikaciji Serial Bluetooth Terminal izberite Bluetooth LE in napravo
 `Brus Debug`. Uporabite profil Nordic UART (NUS) in pri pošiljanju ukazov
 nastavite zaključek vrstice LF ali CRLF. Ukazi `ERROR OFF` in `ERROR ON`

@@ -39,6 +39,14 @@ AutoCycle::AutoCycle(BrusInputs* inp, BrusOutputs* out, AS5600* sensor, NextionD
     speedKoncni = 85;
     lastPulseCount = 0;
     lastPulseTime = 0;
+    strokeStartAngle = 0.0;
+    bottomAngle = 0.0;
+    lastLoggedPhase = 255;
+    lastSpindleLogTime = 0;
+    cycleStartTime = 0;
+    totalCycleTimeMs = 0;
+    lastCylinderState = BrusOutputs::KNIFE_STOPPED;
+    cylinderMoveTime = 0;
 }
 
 void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
@@ -84,14 +92,12 @@ void AutoCycle::start(uint8_t cycles, float angleStart, float angleStop,
     continuousMode = (cycles == 0);
     errorOccurred = false;
     tiltReached = false;
+    totalCycleTimeMs = 0;
+    lastCylinderState = BrusOutputs::KNIFE_STOPPED;
     
-    Serial.print("[AutoCycle] START - cikli: ");
-    Serial.println(cycles == 0 ? "0" : String(cycles));
-    Serial.print("Angle range: ");
-    Serial.print(angleStart);
-    Serial.print("° -> ");
-    Serial.print(angleStop);
-    Serial.println("°");
+    Debug.info("[AutoCycle] START: ciklov=%u%s, zacetni kot=%.1f, koncni kot=%.1f",
+               static_cast<unsigned>(cycles), continuousMode ? " (neprekinjeno)" : "",
+               angleStart, angleStop);
     Serial.print("Speeds: Z=");
     Serial.print(speedZ);
     Serial.print("%, S=");
@@ -132,12 +138,19 @@ void AutoCycle::begin() {
 @param newState Vhodni parameter funkcije enterState.
  */
 void AutoCycle::enterState(CycleState newState) {
+    // Napake ob validaciji v start() nastanejo iz IDLE in niso konec cikla.
+    if (newState == CYCLE_ERROR && isRunning()) {
+        logEnd(errorMessage.c_str());
+    }
     state = newState;
     stateStartTime = millis();
     upEntryPending = (newState == CYCLE_UP);
     errorEntryPending = (newState == CYCLE_ERROR);
     lastPulseCount = inputs->getRevolutions();
     lastPulseTime = stateStartTime;
+    startRevolutions = lastPulseCount;
+    lastLoggedPhase = 255;
+    if (newState == CYCLE_DOWN) cycleStartTime = stateStartTime;
     
     Serial.print(">>> STATE: ");
     switch(state) {
@@ -172,6 +185,53 @@ bool AutoCycle::motorStalled() {
     return millis() - lastPulseTime > SPINDLE_PULSE_TIMEOUT_MS;
 }
 
+// ===== BLUETOOTH DIAGNOSTIKA =====
+// Izpiše ob spremembi faze, sicer na PROCESS_LOG_INTERVAL_MS. Faza 0 = pomik v start.
+void AutoCycle::logSpindle(uint8_t phase, uint8_t pwm, float angle) {
+#if PRINT_DEBUG_SPINDLE_PROCESS
+    if (phase == lastLoggedPhase && millis() - lastSpindleLogTime < PROCESS_LOG_INTERVAL_MS) {
+        return;
+    }
+    lastLoggedPhase = phase;
+    lastSpindleLogTime = millis();
+    Debug.process("[Vreteno] %s faza=%u pwm=%u kot=%.1f impulzi=%lu",
+                  outputs->getSpindleDirection() == SPINDLE_UP ? "GOR" : "DOL",
+                  static_cast<unsigned>(phase), static_cast<unsigned>(pwm), angle,
+                  inputs->getRevolutions() - startRevolutions);
+#endif
+}
+
+void AutoCycle::logStrokeEnd(const char* name, float angle, float angleRange) {
+    unsigned long revs = inputs->getRevolutions() - startRevolutions;
+    Debug.process("[Vreteno] %s koncan: kot %.1f -> %.1f, impulzi=%lu, %.1f obr/st, cas=%lu ms",
+                  name, strokeStartAngle, angle, revs,
+                  angleRange > 0.0f ? revs / angleRange : 0.0f,
+                  millis() - stateStartTime);
+}
+
+void AutoCycle::logCylinder() {
+    BrusOutputs::KnifeCylinderState current = outputs->getKnifeCylinderState();
+    if (current == lastCylinderState) return;
+
+    const char* name = current == BrusOutputs::KNIFE_MOVING_IN ? "premik NOTER" :
+                       current == BrusOutputs::KNIFE_MOVING_OUT ? "premik VEN" : "ustavljen";
+    if (lastCylinderState == BrusOutputs::KNIFE_STOPPED) {
+        Debug.info("[Cilinder] %s", name);
+    } else {
+        Debug.info("[Cilinder] %s, %s: %lu ms", name,
+                      lastCylinderState == BrusOutputs::KNIFE_MOVING_IN ? "NOTER" : "VEN",
+                      millis() - cylinderMoveTime);
+    }
+    lastCylinderState = current;
+    cylinderMoveTime = millis();
+}
+
+void AutoCycle::logEnd(const char* reason) {
+    Debug.info("[AutoCycle] KONEC (%s): izvedenih ciklov=%u/%u%s, skupni cas ciklov=%.1f s",
+               reason, static_cast<unsigned>(completedCycles), static_cast<unsigned>(targetCycles),
+               continuousMode ? " (neprekinjeno)" : "", totalCycleTimeMs / 1000.0f);
+}
+
 /**
  * @brief Izvede funkcijo checkStopping.
  */
@@ -202,6 +262,7 @@ void AutoCycle::update() {
             processStateError(true);
             return;
         }
+        logCylinder();
     }
 
     // State machine
@@ -288,11 +349,7 @@ void AutoCycle::processStateMoveToStart() {
     static bool firstEntry = true;
     if (millis() - stateStartTime < 50) {
         if (firstEntry) {
-            Serial.print("[MOVE_TO_START] Pomik iz ");
-            Serial.print(currentAngle);
-            Serial.print("° v ");
-            Serial.print(angleStart);
-            Serial.println("°");
+            Debug.info("[Vreteno] Pozicioniranje: kot %.1f -> %.1f", currentAngle, angleStart);
             
             // Določi smer
             if (currentAngle < angleStart) {
@@ -309,9 +366,11 @@ void AutoCycle::processStateMoveToStart() {
     // Preveri ali smo dosegli cilj
     if (abs(currentAngle - angleStart) < MOVE_TO_START_TOLERANCE) {
         outputs->stopSpindle();
-        Serial.print("[MOVE_TO_START] Dosežen začetni kot: ");
-        Serial.print(currentAngle);
-        Serial.println("°");        display->setStatus("Pripravljam motorje...");        enterState(CYCLE_STARTING);
+        Debug.process("[Vreteno] Dosezen zacetni kot: %.1f", currentAngle);
+        display->setStatus("Pripravljam motorje...");
+        enterState(CYCLE_STARTING);
+    } else {
+        logSpindle(0, 150, currentAngle);
     }
     
     if (motorStalled()) {
@@ -385,8 +444,9 @@ void AutoCycle::processStateDown() {
         if (firstEntry) {
             startRevolutions = currentRevs;
             
-            Serial.print("Začetek spusta - trenutni kot: ");
-            Serial.println(currentAngle);
+            strokeStartAngle = currentAngle;
+            Debug.process("[Vreteno] Zacetek spusta - cikel %u, kot: %.1f",
+                          static_cast<unsigned>(completedCycles + 1), currentAngle);
             firstEntry = false;
         }
         return;
@@ -398,6 +458,7 @@ void AutoCycle::processStateDown() {
     if (currentAngle > (angleStart - 2.0)) {
         uint8_t pwm = speedToPWM(speedZacetni);
         outputs->moveSpindleDown(pwm);
+        logSpindle(1, pwm, currentAngle);
         
         // Status na display - Faza 1
         static unsigned long lastDisplayUpdate = 0;
@@ -418,6 +479,7 @@ void AutoCycle::processStateDown() {
     else if (currentAngle > (angleStop + 2.0)) {
         uint8_t pwm = speedToPWM(speedSredina);
         outputs->moveSpindleDown(pwm);
+        logSpindle(2, pwm, currentAngle);
         
         // Status na display - Faza 2
         static unsigned long lastDisplayUpdate = 0;
@@ -438,6 +500,7 @@ void AutoCycle::processStateDown() {
     else if (currentAngle > angleStop) {
         uint8_t pwm = speedToPWM(speedKoncni);
         outputs->moveSpindleDown(pwm);
+        logSpindle(3, pwm, currentAngle);
         
         // Status na display - Faza 3
         static unsigned long lastDisplayUpdate = 0;
@@ -456,22 +519,8 @@ void AutoCycle::processStateDown() {
     // Dosežen angleStop - konec spusta
     else {
         outputs->stopSpindle();
-        Serial.print("Spust končan pri kotu: ");
-        Serial.println(currentAngle);
-        
-        // Izpis statistike obratov
-        unsigned long totalRevs = currentRevs - startRevolutions;
-        float angleRange = angleStart - currentAngle;
-        if (angleRange > 0.0) {
-            float actualRevPerAngle = (float)totalRevs / angleRange;
-            Serial.print("Obratov: ");
-            Serial.print(totalRevs);
-            Serial.print(" / kot: ");
-            Serial.print(angleRange, 1);
-            Serial.print("° = ");
-            Serial.print(actualRevPerAngle, 1);
-            Serial.println(" obr/°");
-        }
+        bottomAngle = currentAngle;
+        logStrokeEnd("Spust", currentAngle, angleStart - currentAngle);
         
         display->setStatus("Vračam v start...");
         delay(100);  // Kratka pavza
@@ -527,10 +576,8 @@ void AutoCycle::processStateUp() {
         upEntryPending = false;
         startRevolutions = currentRevs;
         
-        Serial.print("Začetek dviga - od: ");
-        Serial.print(currentAngle);
-        Serial.print(" do: ");
-        Serial.println(angleStart);
+        strokeStartAngle = currentAngle;
+        Debug.process("[Vreteno] Zacetek dviga - od: %.1f do: %.1f", currentAngle, angleStart);
     }
     
     // FAZA 1 (Obrnjena od DOWN): Od angleStop do (angleStop + 2.0°)
@@ -538,6 +585,7 @@ void AutoCycle::processStateUp() {
     if (currentAngle < (angleStop + 2.0)) {
         uint8_t pwm = speedToPWM(speedKoncni);
         outputs->moveSpindleUp(pwm);
+        logSpindle(1, pwm, currentAngle);
         
         // Status na display - Faza 1
         static unsigned long lastDisplayUpdate = 0;
@@ -558,6 +606,7 @@ void AutoCycle::processStateUp() {
     else if (currentAngle < (angleStart - 2.0)) {
         uint8_t pwm = speedToPWM(speedSredina);
         outputs->moveSpindleUp(pwm);
+        logSpindle(2, pwm, currentAngle);
         
         // Status na display - Faza 2
         static unsigned long lastDisplayUpdate = 0;
@@ -578,6 +627,7 @@ void AutoCycle::processStateUp() {
     else if (currentAngle < angleStart) {
         uint8_t pwm = speedToPWM(speedZacetni);
         outputs->moveSpindleUp(pwm);
+        logSpindle(3, pwm, currentAngle);
         
         // Status na display - Faza 3
         static unsigned long lastDisplayUpdate = 0;
@@ -596,36 +646,34 @@ void AutoCycle::processStateUp() {
     // Dosežen angleStart - konec dviga
     else if (currentAngle >= angleStart) {
         outputs->stopSpindle();
-        
-        Serial.print("Dvig končan pri kotu: ");
-        Serial.println(currentAngle);
-        
-        // Izpis statistike obratov
-        unsigned long totalRevs = currentRevs - startRevolutions;
-        float angleRange = currentAngle - angleStop;
-        if (angleRange > 0.0) {
-            float actualRevPerAngle = (float)totalRevs / angleRange;
-            Serial.print("Obratov: ");
-            Serial.print(totalRevs);
-            Serial.print(" / kot: ");
-            Serial.print(angleRange, 1);
-            Serial.print("° = ");
-            Serial.print(actualRevPerAngle, 1);
-            Serial.println(" obr/°");
-        }
+        logStrokeEnd("Dvig", currentAngle, currentAngle - angleStop);
         
         // Povečaj števec izvedenih ciklov
         completedCycles++;
+        unsigned long cycleTimeMs = millis() - cycleStartTime;
+        totalCycleTimeMs += cycleTimeMs;
+        
+        // S2 se je lahko med ciklom spremenil. CYCLES_NONE (vmesni položaj) ohrani prejšnjo nastavitev.
+        S2Cycles s2 = inputs->getS2Cycles();
+        if (s2 != CYCLES_NONE) {
+            continuousMode = (s2 == CYCLES_CONTINUOUS);
+            targetCycles = continuousMode ? 0 : static_cast<uint8_t>(s2);
+        }
+        
+        const char* mode = continuousMode ? " (neprekinjeno)" : "";
+        // if (completedCycles == 1) {
+        //     Debug.info("[AutoCycle] Cikel %u/%u%s koncan: zacetni kot=%.1f, koncni kot=%.1f",
+        //                static_cast<unsigned>(completedCycles), static_cast<unsigned>(targetCycles),
+        //                mode, currentAngle, bottomAngle);
+        // } else {
+            Debug.info("[AutoCycle] Cikel %u/%u%s koncan: trajanje=%.1f s",
+                       static_cast<unsigned>(completedCycles), static_cast<unsigned>(targetCycles),
+                       mode, cycleTimeMs / 1000.0f);
+        // }
         
         // Preveri ali moramo nadaljevati
         if (continuousMode || completedCycles < targetCycles) {
             // Nadaljuj z novim ciklom
-            Serial.print("Cikel ");
-            Serial.print(completedCycles);
-            Serial.print("/");
-            Serial.print(continuousMode ? "0" : String(targetCycles));
-            Serial.println(" končan - začenjam novega");
-            
             delay(500); // Kratka pavza med cikli
             enterState(CYCLE_DOWN);
         } else {
@@ -672,9 +720,7 @@ void AutoCycle::processStateComplete() {
     outputs->setKnifePusher(false);
     outputs->stopSpindle();
     
-    Serial.println("*** AVTOMATSKI CIKEL KONČAN ***");
-    Serial.print("Izvedenih ciklov: ");
-    Serial.println(completedCycles);
+    logEnd("zakljuceno");
     
     // Status na display
     char msg[50];
@@ -732,6 +778,10 @@ void AutoCycle::processStateError(bool outputsAlreadyStopped) {
  */
 void AutoCycle::stop(bool slowly) {
     Serial.println("Ustavitev avtomatskega cikla");
+    // stop() se kliče tudi, ko cikel ne teče (alarmi, preklop načina).
+    if (isRunning()) {
+        logEnd("ustavljeno");
+    }
     
     if (slowly) {
         outputs->slowStopSpindle();

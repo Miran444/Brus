@@ -10,6 +10,7 @@
 #define PRINT_DEBUG_BPNEV    0  // [bPnev] in stanje cilindra
 #define PRINT_DEBUG_SPINDLE  1  // Premiki vretena
 #define PRINT_DEBUG_STATUS   0  // Periodični izpis stanja
+#define PRINT_DEBUG_SPINDLE_PROCESS 0  // PROCESS izpis vretena po fazah in intervalu
 
 // ===== SPI PINS za SN65HVS882 =====
 #define SPI_MISO    36  // GPIO36 - MISO (data out from SN65HVS882)
@@ -142,6 +143,7 @@ enum CycleState {
 #define SPINDLE_PULSE_TIMEOUT_MS 1000   // Brez impulza S45 toliko časa = motor vretena stoji
 #define SPINDLE_BACKLASH_ANGLE  1.5     // Zračnost mehanike ob obratu smeri (stopinje)
 #define SPINDLE_MOVE_TIMEOUT    40000   // Varnostni timeout za gibanje vretena (40 sekund)
+#define PROCESS_LOG_INTERVAL_MS 1000    // Interval PROCESS izpisa vretena med gibanjem
 
 // ===== POWER MONITORING =====
 #define POWER_SENSE_PIN         1       // GPIO1 (ADC1_0) - Meritev napajalne napetosti iz usmernika

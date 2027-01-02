@@ -51,6 +51,20 @@ private:
     unsigned long lastPulseTime;        // Čas zadnje spremembe števca S45
     bool motorStalled();
     
+    // Bluetooth diagnostika (INFO in PROCESS)
+    float strokeStartAngle;             // Kot ob začetku spusta/dviga
+    float bottomAngle;                  // Doseženi spodnji kot trenutnega cikla
+    uint8_t lastLoggedPhase;
+    unsigned long lastSpindleLogTime;
+    unsigned long cycleStartTime;       // Začetek spusta trenutnega cikla
+    unsigned long totalCycleTimeMs;     // Vsota trajanj dokončanih ciklov
+    BrusOutputs::KnifeCylinderState lastCylinderState;
+    unsigned long cylinderMoveTime;     // Začetek zadnjega premika cilindra
+    void logSpindle(uint8_t phase, uint8_t pwm, float angle);
+    void logStrokeEnd(const char* name, float angle, float angleRange);
+    void logCylinder();
+    void logEnd(const char* reason);
+    
     // Časovniki
     unsigned long stateStartTime;       // Čas začetka trenutnega stanja
     unsigned long moveTimeoutMs;        // Omejitev za spust in dvig

@@ -380,7 +380,7 @@ bool startAutoCycleFromRequest() {
   }
 
   float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-  if (currentAngle < savedAngleStop || currentAngle > savedAngleStart) {
+  if (currentAngle < savedAngleStop - 1.0f  || currentAngle > savedAngleStart + 1.0f) {
     showAutoWarning("Kot izven delovnega obmocja");
     if (currentPage == 3) {
       display.setStatusError(true);
@@ -1892,7 +1892,7 @@ void updateAutoModeReadiness() {
   
   if (anglesCalibrated && anglesConfigured) {
     float currentAngle = angleSensor.getCalibratedAngle(as5600AngleOffset);
-    if (currentAngle < savedAngleStop || currentAngle > savedAngleStart) {
+    if (currentAngle < savedAngleStop - 1.0f  || currentAngle > savedAngleStart + 1.0f ) {
       ready = false;
       angleOutOfRange = true;
       status = "Kot izven delovnega obmocja";

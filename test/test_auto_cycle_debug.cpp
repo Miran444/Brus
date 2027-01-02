@@ -10,6 +10,7 @@ DebugSerial Debug;
 TwoWire Wire;
 static float testAngle = 18.0f;
 static unsigned long testRevolutions = 0;
+static S2Cycles testS2 = CYCLES_NONE;
 static std::string displayStatus;
 static unsigned int emergencyStops = 0;
 static unsigned int resetButtonUpdates = 0;
@@ -18,8 +19,9 @@ static float lastAngleOffset = 0.0f;
 
 BrusInputs::BrusInputs() {}
 unsigned long BrusInputs::getRevolutions() { return testRevolutions; }
+S2Cycles BrusInputs::getS2Cycles() { return testS2; }
 BrusOutputs::BrusOutputs() : spindleSpeed(0), spindleDir(SPINDLE_DOWN),
-    spindleCommandMoving(false), knifeCylinderError(false) {}
+    spindleCommandMoving(false), knifeCylinderState(KNIFE_STOPPED), knifeCylinderError(false) {}
 void BrusOutputs::setGrindingMotor(bool) {}
 void BrusOutputs::setKnifePusher(bool) {}
 void BrusOutputs::setWaterPump(bool) {}
@@ -74,7 +76,8 @@ int main() {
     cycle.update();
     testMillis += 10;
     cycle.update();
-    assert(countMessages("Začetek dviga - od: ") == 1);
+    assert(countMessages("Zacetek dviga - od: ") == 1);
+    assert(countMessages("[INFO] [AutoCycle] START: ciklov=2, zacetni kot=18.0, koncni kot=5.0") == 1);
 
     testAngle = 18;
     cycle.update();
@@ -86,7 +89,21 @@ int main() {
     assert(cycle.getState() == CYCLE_UP);
     testMillis += 75;
     cycle.update();
-    assert(countMessages("Začetek dviga - od: ") == 2);
+    assert(countMessages("Zacetek dviga - od: ") == 2);
+    assert(countMessages("Cikel 1/2 koncan: trajanje=") == 1);
+
+#if PRINT_DEBUG_SPINDLE_PROCESS
+    // PROCESS vretena: ob spremembi faze in nato samo na interval
+    const size_t spindleLines = countMessages("[Vreteno] GOR faza=");
+    testAngle = 10;
+    cycle.update();
+    cycle.update();
+    assert(countMessages("[Vreteno] GOR faza=") == spindleLines + 1);
+    testMillis += PROCESS_LOG_INTERVAL_MS;
+    ++testRevolutions;
+    cycle.update();
+    assert(countMessages("[Vreteno] GOR faza=") == spindleLines + 2);
+#endif
 
     // Ustavljen motor: brez impulza več kot SPINDLE_PULSE_TIMEOUT_MS
     testAngle = 6;
@@ -105,6 +122,17 @@ int main() {
     assert(countMessages("[ERROR] [AutoCycle] NAPAKA: Motor se ne vrti!") == 1);
     assert(emergencyStops == 1);
     assert(resetButtonUpdates == 1);
+    assert(countMessages("KONEC (NAPAKA: Motor se ne vrti!): izvedenih ciklov=1/2") == 1);
+
+    // Ustavitev izpiše KONEC samo, če cikel teče
+    cycle.reset();
+    testAngle = 18;
+    cycle.stop();
+    assert(countMessages("KONEC (ustavljeno)") == 0);
+    cycle.start(1, 18, 5, 0, 30, true, 90, 75, 85);
+    cycle.stop();
+    cycle.stop();
+    assert(countMessages("KONEC (ustavljeno)") == 1);
 
     // Med vrtenjem velja časovna omejitev pozicioniranja
     cycle.reset();
@@ -252,4 +280,75 @@ int main() {
     testAngle = 18.0f;
     cycle.update();
     assert(!outputs.isSpindleSlowingToStop());
+
+    // Vsak cikel izpiše trajanje, KONEC pa njihovo vsoto
+    Serial.text.clear();
+    startCycle();
+    cycle.reset();
+    cycle.start(2, 18, 5, 0, 30, true, 90, 75, 85);
+    cycle.update();
+    cycle.update();
+    testMillis += STARTUP_DELAY_MS;
+    cycle.update();
+    for (int i = 0; i < 2; ++i) {
+        testAngle = 5.0f;
+        testMillis += 3000;
+        ++testRevolutions;
+        cycle.update();
+        assert(cycle.getState() == CYCLE_UP);
+        testAngle = 18.0f;
+        testMillis += 4500;
+        ++testRevolutions;
+        cycle.update();
+    }
+    assert(countMessages("Cikel 1/2 koncan: trajanje=7.6 s") == 1);
+    assert(countMessages("Cikel 2/2 koncan: trajanje=7.6 s") == 1);
+    cycle.update();
+    assert(countMessages("KONEC (zakljuceno): izvedenih ciklov=2/2, skupni cas ciklov=15.2 s") == 1);
+
+    // S2 se upošteva ob koncu vsakega cikla
+    auto runCycle = [&]() {
+        testAngle = 5.0f;
+        testMillis += 100;
+        ++testRevolutions;
+        cycle.update();
+        assert(cycle.getState() == CYCLE_UP);
+        testAngle = 18.0f;
+        ++testRevolutions;
+        cycle.update();
+    };
+    auto startDown = [&](uint8_t cycles) {
+        cycle.reset();
+        testAngle = 18.0f;
+        cycle.start(cycles, 18, 5, 0, 30, true, 90, 75, 85);
+        cycle.update();
+        cycle.update();
+        testMillis += STARTUP_DELAY_MS;
+        cycle.update();
+        assert(cycle.getState() == CYCLE_DOWN);
+    };
+
+    // Povečanje med ciklom doda cikle, vmesni položaj ohrani nastavitev
+    startDown(1);
+    testS2 = CYCLES_3;
+    runCycle();
+    assert(cycle.getState() == CYCLE_DOWN);
+    assert(cycle.getTargetCycles() == 3);
+    testS2 = CYCLES_NONE;
+    runCycle();
+    assert(cycle.getState() == CYCLE_DOWN);
+    // Zmanjšanje pod že izvedeno število ustavi avtomatiko
+    testS2 = CYCLES_1;
+    runCycle();
+    assert(cycle.getState() == CYCLE_COMPLETE);
+    assert(cycle.getCompletedCycles() == 3);
+
+    // Preklop v neprekinjeni način in nazaj
+    startDown(1);
+    testS2 = CYCLES_CONTINUOUS;
+    runCycle();
+    assert(cycle.getState() == CYCLE_DOWN);
+    testS2 = CYCLES_2;
+    runCycle();
+    assert(cycle.getState() == CYCLE_COMPLETE);
 }

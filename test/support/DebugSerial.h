@@ -7,6 +7,20 @@
 
 class DebugSerial {
 public:
+    void info(const char* format, ...) {
+        va_list args;
+        va_start(args, format);
+        write("INFO", format, args);
+        va_end(args);
+    }
+
+    void process(const char* format, ...) {
+        va_list args;
+        va_start(args, format);
+        write("PROCESS", format, args);
+        va_end(args);
+    }
+
     void warning(const char* format, ...) {
         va_list args;
         va_start(args, format);

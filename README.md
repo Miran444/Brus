@@ -61,6 +61,12 @@ odčitek senzorja, ki se osvežuje približno vsakih 300 ms; odziv je odvisen
 tudi od izvajanja programske zanke in ne nadomešča neodvisnih varnostnih
 zaščit.
 
+Ob koncu vsakega cikla se ponovno prebere stikalo S2. Nova nastavitev
+število ciklov poveča, zmanjša ali preklopi v neprekinjeni način oziroma iz
+njega. Če je nastavljeno število že doseženo ali preseženo, se avtomatika
+zaključi. Če stikalo takrat ne kaže nobenega položaja, velja prejšnja
+nastavitev.
+
 ## Mirovanje zaslona
 
 Samo na strani pgModeOFF (stran 1) se po 15 sekundah mirovanja izklopi
@@ -107,11 +113,21 @@ ERROR in WARNING.
 
 ## Bluetooth diagnostika
 
-Dogodki ERROR in WARNING se izpišejo na Serial in pošljejo prek BLE.
-Telefonski filtri ne vplivajo na Serial ali delovanje stroja. Drugi
-obstoječi diagnostični izpisi ostanejo samo na Serial. Periodični testni
-sporočili sta odstranjeni. Ob neuspešni inicializaciji BLE se napaka
-izpiše na Serial, delovanje programa pa se nadaljuje.
+Dogodki ERROR in WARNING ter INFO in PROCESS avtomatskega cikla se izpišejo
+na Serial in pošljejo prek BLE. Telefonski filtri ne vplivajo na Serial ali
+delovanje stroja. Drugi obstoječi diagnostični izpisi ostanejo samo na Serial.
+Periodični testni sporočili sta odstranjeni. Ob neuspešni inicializaciji BLE
+se napaka izpiše na Serial, delovanje programa pa se nadaljuje.
+
+INFO v avtomatskem ciklu vsebuje start (število ciklov, začetni in končni
+kot), konec vsakega cikla (trajanje cikla v sekundah) in konec avtomatike (zaključeno,
+ustavljeno ali napaka, s številom izvedenih ciklov in skupnim časom
+dokončanih ciklov). INFO vsebuje tudi cilinder (premiki NOTER/VEN in trajanje
+prejšnjega premika). PROCESS vsebuje podatke o vretenu (začetek in povzetek
+spusta in dviga ter pozicioniranje). Pogostejši izpis (smer, faza, PWM, kot,
+impulzi S45 ob spremembi faze in vsako `PROCESS_LOG_INTERVAL_MS`) je privzeto
+izklopljen; vklopi ga `PRINT_DEBUG_SPINDLE_PROCESS`. Kategoriji se filtrirata z
+`INFO ON|OFF` in `PROCESS ON|OFF`.
 
 V aplikaciji Serial Bluetooth Terminal izberite Bluetooth LE in napravo
 `Brus Debug`. Uporabite profil Nordic UART (NUS) in pri pošiljanju ukazov
